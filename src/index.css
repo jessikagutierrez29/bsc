@@ -1,0 +1,92 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* { box-sizing: border-box; }
+body { margin: 0; background: #F6F7F3; color: #1F2937; }
+button, input, select, textarea { font: inherit; }
+
+@layer components {
+  .card { @apply rounded-2xl border border-slate-200/70 bg-white shadow-[0_8px_30px_rgba(31,41,55,0.04)]; }
+  .card-pad { @apply card p-5 lg:p-6; }
+  .label { @apply mb-2 block text-[11px] font-bold uppercase tracking-[0.13em] text-slate-400; }
+  .field { @apply w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-gen focus:ring-4 focus:ring-gen/10; }
+  .btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gen px-4 py-3 text-sm font-bold text-white shadow-lg shadow-gen/20 transition hover:bg-[#738048]; }
+  .btn-ghost { @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-600 transition hover:border-gen/40 hover:text-gen; }
+  .section-title { @apply text-base font-bold text-slate-800; }
+  .section-kicker { @apply text-xs font-medium text-slate-400; }
+}
+
+.thin-scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
+.thin-scrollbar::-webkit-scrollbar-thumb { background: #d7dec0; border-radius: 999px; }
+.recharts-default-tooltip { border: 0 !important; border-radius: 12px !important; box-shadow: 0 10px 30px rgba(31,41,55,.12); }
+
+.gen-watermark-filter {
+  filter: brightness(0) saturate(100%) invert(50%) sepia(13%) saturate(1041%) hue-rotate(31deg) brightness(94%) contrast(84%);
+}
+
+.splash-message {
+  animation: splash-message 560ms ease both;
+}
+
+.corporate-loader span {
+  animation: corporate-loader 3.2s cubic-bezier(.65, 0, .35, 1) infinite;
+  transform-origin: left center;
+}
+
+.user-menu-pop {
+  animation: user-menu-pop 180ms ease both;
+  transform-origin: top right;
+}
+
+.modal-pop {
+  animation: modal-pop 180ms ease both;
+}
+
+@keyframes splash-message {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes corporate-loader {
+  0% {
+    transform: translateX(-80%) scaleX(.22);
+  }
+  42% {
+    transform: translateX(10%) scaleX(.74);
+  }
+  72% {
+    transform: translateX(78%) scaleX(.32);
+  }
+  100% {
+    transform: translateX(118%) scaleX(.18);
+  }
+}
+
+@keyframes user-menu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
