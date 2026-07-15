@@ -15,6 +15,18 @@ class Objective(BaseModel):
         nullable=False,
         index=True,
     )
+    responsible_user_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("users.id"),
+        nullable=True,
+        index=True,
+    )
+    area_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("areas.id"),
+        nullable=True,
+        index=True,
+    )
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str | None] = mapped_column(String(50), nullable=True)

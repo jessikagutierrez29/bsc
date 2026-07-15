@@ -8,16 +8,17 @@ from app.schemas.dashboard import (
     LeaderDashboardResponse,
     PendingFollowupResponse,
     PerspectiveDashboardResponse,
+    TopPerformerDashboardResponse,
 )
 from app.schemas.evidence import EvidenceCreate, EvidenceRead, EvidenceUpdate
 from app.schemas.followup_submission import FollowupSubmissionCreate, FollowupSubmissionRead, FollowupSubmissionUpdate
-from app.schemas.followup import FollowupSubmitRequest, FollowupSubmitResponse
+from app.schemas.followup import FollowupHistoryRow, FollowupSubmitRequest, FollowupSubmitResponse
 from app.schemas.followup_variable_value import (
     FollowupVariableValueCreate,
     FollowupVariableValueRead,
     FollowupVariableValueUpdate,
 )
-from app.schemas.indicator import IndicatorCreate, IndicatorRead, IndicatorUpdate
+from app.schemas.indicator import IndicatorCreate, IndicatorPeriodTargetInput, IndicatorRead, IndicatorUpdate
 from app.schemas.indicator_followup_period import (
     IndicatorFollowupPeriodCreate,
     IndicatorFollowupPeriodRead,
@@ -43,6 +44,12 @@ from app.schemas.resource_gap import (
     ResourceGapListResponse,
     ResourceGapResponse,
     ResourceGapUpdate,
+)
+from app.schemas.smart_bsc import (
+    SmartFollowupSummaryRead,
+    SmartKeyResultRead,
+    SmartMeasurementRead,
+    SmartObjectiveRead,
 )
 from app.schemas.strategic_action import (
     StrategicActionBase,
@@ -80,6 +87,7 @@ __all__ = [
     "FollowupSubmissionCreate",
     "FollowupSubmissionRead",
     "FollowupSubmissionUpdate",
+    "FollowupHistoryRow",
     "FollowupSubmitRequest",
     "FollowupSubmitResponse",
     "FollowupVariableValueCreate",
@@ -87,6 +95,7 @@ __all__ = [
     "FollowupVariableValueUpdate",
     "IndicatorCreate",
     "IndicatorAtRiskResponse",
+    "IndicatorPeriodTargetInput",
     "IndicatorFollowupPeriodCreate",
     "IndicatorFollowupPeriodRead",
     "IndicatorFollowupPeriodUpdate",
@@ -127,6 +136,10 @@ __all__ = [
     "ResourceListResponse",
     "ResourceResponse",
     "ResourceUpdate",
+    "SmartFollowupSummaryRead",
+    "SmartKeyResultRead",
+    "SmartMeasurementRead",
+    "SmartObjectiveRead",
     "StrategicActionBase",
     "StrategicActionCreate",
     "StrategicActionListResponse",
@@ -140,6 +153,7 @@ __all__ = [
     "StrategicPeriodRead",
     "StrategicPeriodUpdate",
     "TokenResponse",
+    "TopPerformerDashboardResponse",
     "UserCreate",
     "UserRead",
     "UserUpdate",

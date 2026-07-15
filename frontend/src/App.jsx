@@ -15,6 +15,8 @@ import { IsotipoGenBlanco, LogoGenBlanco, LogoGenVerde } from './assets/logos'
 import ProtectedRoute from './components/ProtectedRoute'
 import Watermark from './components/Watermark'
 import { useAuth } from './contexts/AuthContext'
+import { SmartKrCreatePage, SmartKrDetailPage, SmartObjectivesPage } from './SmartConfiguration'
+import { formatMeta, formatValueByType } from './utils/formatters'
 import { alerts, evolutionData, indicators } from './data'
 import { dismissAlert, generateAlerts, getAlerts, resolveAlert } from './services/alertService'
 import { getAuditLogs } from './services/auditLogService'
@@ -32,12 +34,13 @@ import { createObjective, deleteObjective, getObjectives, updateObjective } from
 import { createPerspective, deletePerspective, getPerspectives as getStrategicPerspectives, updatePerspective } from './services/perspectiveService'
 import { createResourceGap, deleteResourceGap, getResourceGaps, updateResourceGap } from './services/resourceGapService'
 import { createResource, deleteResource, getResources, updateResource } from './services/resourceService'
+import { getSmartKeyResult } from './services/smartBscService'
 import { createStrategicPeriod, deleteStrategicPeriod, getStrategicPeriods, updateStrategicPeriod } from './services/strategicPeriodService'
 import { createStrategicAction, deleteStrategicAction, getStrategicActions, updateStrategicAction } from './services/strategicActionService'
 
 const qualityNavItems = [
-  { label: 'Configuración', icon: Settings, to: '/configuracion/areas' },
-  { label: 'Registrar indicador', icon: CirclePlus, to: '/indicadores/configurar' },
+  { label: 'Configuración', icon: Settings, to: '/configuracion' },
+  { label: 'Crear Objetivo SMART', icon: Plus, to: '/configuracion/objetivos-smart' },
   { label: 'Cumplimiento', icon: CheckCircle2, to: '/cumplimiento' },
   { label: 'Vista por Líder', icon: Users, to: '/resumen-lider' },
   { label: 'Reportes', icon: FileBarChart, to: '/reportes' },
@@ -77,8 +80,8 @@ const defaultWizardCatalogs = {
     { id: 2, name: 'Específico' },
   ],
   targetDirections: [
-    { id: 'GREATER_IS_BETTER', name: 'Mayor es mejor' },
-    { id: 'LESS_IS_BETTER', name: 'Menor es mejor' },
+    { id: 'GREATER_IS_BETTER', name: 'Mayor o igual que la meta' },
+    { id: 'LESS_IS_BETTER', name: 'Menor o igual que la meta' },
     { id: 'EQUAL_TO_TARGET', name: 'Igual a la meta' },
   ],
   measurementUnits: [
@@ -104,6 +107,8 @@ const statusStyle = {
   'EN SEGUIMIENTO': 'bg-gen/10 text-gen border-gen/20',
   FINALIZADO: 'bg-slate-100 text-slate-700 border-slate-200',
   Pendiente: 'bg-slate-50 text-slate-600 border-slate-100',
+  Registrado: 'bg-sky-50 text-sky-700 border-sky-100',
+  Aprobado: 'bg-green-50 text-green-700 border-green-100',
 }
 
 function SidebarHeader({ compact = false }) {
@@ -136,8 +141,9 @@ function AppShell({ onLogout, profile }) {
   const isLeader = profile?.role === 'leader'
   const dashboardRoute = isLeader ? '/mis-indicadores' : '/'
   const navItems = getNavItemsForRole(profile)
-  const pageName = navItems.find(item => item.to === location.pathname)?.label || 'Detalle de indicador'
+  const pageName = navItems.find(item => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))?.label || 'Detalle'
   const initials = profile?.initials || 'AM'
+  const hideHeaderSearch = location.pathname === '/seguimiento'
 
   function openProfile() {
     setUserMenuOpen(false)
@@ -165,7 +171,7 @@ function AppShell({ onLogout, profile }) {
       <nav className="relative z-10 flex-1 space-y-1.5 overflow-hidden px-3 py-4">
         {navItems.map(item => <div key={item.to}>
           {!collapsed && item.section && <p className="mb-1 mt-4 px-3 text-[9px] font-bold uppercase tracking-[.16em] text-white/35 first:mt-0">{item.section}</p>}
-          <NavLink to={item.to} onClick={() => setMobileOpen(false)} className={({ isActive }) => `group relative flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 transition ${isActive ? 'bg-white text-gen shadow-lg shadow-black/5' : 'text-white/70 hover:bg-white/10 hover:text-white'} ${collapsed ? 'justify-center' : ''}`}>
+          <NavLink to={item.to} end={item.to === '/configuracion'} onClick={() => setMobileOpen(false)} className={({ isActive }) => `group relative flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 transition ${isActive ? 'bg-white text-gen shadow-lg shadow-black/5' : 'text-white/70 hover:bg-white/10 hover:text-white'} ${collapsed ? 'justify-center' : ''}`}>
             <item.icon size={18} strokeWidth={2.2} />
             {!collapsed && <span className="text-xs font-semibold">{item.label}</span>}
             {collapsed && <span className="pointer-events-none absolute left-[68px] z-50 hidden whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-xs text-white shadow-xl group-hover:block">{item.label}</span>}
@@ -179,15 +185,15 @@ function AppShell({ onLogout, profile }) {
         {collapsed && <button onClick={() => setCollapsed(false)} className="mt-2 grid h-10 w-full place-items-center rounded-xl bg-white/10 text-white"><ArrowRight size={17} /></button>}
       </div>
     </aside>
-    <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden transition-all duration-300">
-      <header className="z-20 flex h-[82px] shrink-0 items-center justify-between border-b border-slate-200/70 bg-white/90 px-4 backdrop-blur-xl sm:px-7">
+    <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden bg-canvas transition-all duration-300">
+      <header className="workspace-header z-20 flex h-[82px] shrink-0 items-center justify-between px-4 backdrop-blur-xl sm:px-7">
         <div className="flex items-center gap-3">
           <button onClick={() => setMobileOpen(true)} className="rounded-xl border border-slate-200 p-2.5 text-slate-500 lg:hidden"><Menu size={18} /></button>
           <div><img src={LogoGenVerde} alt="GEN" className="mb-1 h-5 w-auto" /><h1 className="text-lg font-bold text-slate-800">{pageName}</h1></div>
         </div>
         <div className="flex items-center gap-2 sm:gap-4">
-          <div className="relative hidden md:block"><Search className="absolute left-3 top-2.5 text-slate-400" size={17} /><input className="w-56 rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-4 text-sm outline-none focus:border-gen" placeholder="Buscar indicador..." /></div>
-          <div className="hidden h-8 w-px bg-slate-200 sm:block" />
+          {!hideHeaderSearch && <div className="relative hidden md:block"><Search className="absolute left-3 top-2.5 text-slate-400" size={17} /><input className="w-56 rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-4 text-sm outline-none focus:border-gen" placeholder={profile?.backendRole === 'QUALITY' ? 'Buscar objetivo SMART...' : 'Buscar indicador...'} /></div>}
+          {!hideHeaderSearch && <div className="hidden h-8 w-px bg-slate-200 sm:block" />}
           <div className="relative">
             <button onClick={() => setUserMenuOpen(open => !open)} className={`flex items-center gap-2.5 rounded-2xl border px-2 py-1.5 transition ${userMenuOpen ? 'border-gen/30 bg-gen/5 shadow-sm' : 'border-transparent hover:border-slate-200 hover:bg-slate-50'}`} aria-haspopup="menu" aria-expanded={userMenuOpen}>
               <div className="grid h-10 w-10 place-items-center rounded-xl bg-navy text-xs font-bold text-white">{initials}</div>
@@ -203,7 +209,7 @@ function AppShell({ onLogout, profile }) {
                 </div>
                 <div className="p-2">
                   <button onClick={openProfile} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold text-slate-600 transition hover:bg-gen/5 hover:text-gen"><UserRound size={17} /> Mi Perfil</button>
-                  <button onClick={() => { setUserMenuOpen(false); navigate(profile?.backendRole === 'QUALITY' ? '/configuracion/areas' : (isLeader ? '/mis-indicadores' : '/administracion/areas')) }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold text-slate-600 transition hover:bg-gen/5 hover:text-gen"><Settings size={17} /> Configuración</button>
+                  <button onClick={() => { setUserMenuOpen(false); navigate(profile?.backendRole === 'QUALITY' ? '/configuracion' : (isLeader ? '/mis-indicadores' : '/administracion/areas')) }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold text-slate-600 transition hover:bg-gen/5 hover:text-gen"><Settings size={17} /> Configuración</button>
                 </div>
                 <div className="border-t border-slate-100 p-2">
                   <button onClick={requestLogout} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold text-red-600 transition hover:bg-red-50"><LogOut size={17} /> Cerrar Sesión</button>
@@ -213,8 +219,8 @@ function AppShell({ onLogout, profile }) {
           </div>
         </div>
       </header>
-      <main className="relative isolate min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className="mx-auto box-border w-full max-w-[1600px] min-w-0 p-4 sm:p-7">
+      <main className="workspace-main relative isolate -mt-px min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <div className="workspace-content mx-auto box-border w-full max-w-[1600px] min-w-0 px-4 sm:px-7">
         <Routes>
           <Route path="/" element={profile?.backendRole === 'LEADER' ? <Navigate to="/mis-indicadores" replace /> : <><Watermark /><Dashboard profile={profile} /></>} />
           <Route path="/mis-indicadores" element={<><Watermark />{profile?.backendRole === 'LEADER' ? <LeaderIndicatorsPage profile={profile} /> : <ExecutiveIndicatorsBank profile={profile} />}</>} />
@@ -226,6 +232,8 @@ function AppShell({ onLogout, profile }) {
           <Route path="/indicadores/:indicatorId" element={<IndicatorDetailPage profile={profile} />} />
           <Route path="/reportes" element={profile?.backendRole === 'LEADER' ? <Navigate to="/mis-indicadores" replace /> : <><Watermark /><Reports profile={profile} /></>} />
           <Route path="/vista-lider" element={profile?.backendRole === 'LEADER' ? <Navigate to="/mis-indicadores" replace /> : <><Watermark /><LeaderDashboard profile={profile} /></>} />
+          <Route path="/configuracion" element={<Administration profile={profile} initialModule="areas" title="Configuración" />} />
+          <Route path="/configuracion/" element={<Administration profile={profile} initialModule="areas" title="Configuración" />} />
           {profile?.backendRole === 'MANAGEMENT' && <>
             <Route path="/administracion" element={<Navigate to="/administracion/areas" replace />} />
             <Route path="/administracion/areas" element={<Administration profile={profile} initialModule="areas" title="Administración" />} />
@@ -233,16 +241,21 @@ function AppShell({ onLogout, profile }) {
             <Route path="/administracion/catalogos" element={<Administration profile={profile} initialModule="objectives" title="Administración" />} />
           </>}
           {profile?.backendRole === 'QUALITY' && <>
+            <Route path="/configuracion/objetivos-smart" element={<SmartObjectivesPage />} />
+            <Route path="/configuracion/objetivos-smart/:id" element={<SmartObjectivesPage mode="detail" />} />
+            <Route path="/configuracion/objetivos-smart/:id/kr/nuevo" element={<SmartKrCreatePage />} />
+            <Route path="/configuracion/objetivos-smart/:id/kr/:krId" element={<SmartKrDetailPage />} />
             <Route path="/configuracion/areas" element={<Administration profile={profile} initialModule="areas" title="Áreas" />} />
             <Route path="/configuracion/lideres" element={<Administration profile={profile} initialModule="users" title="Líderes" />} />
-            <Route path="/configuracion/periodos" element={<Navigate to="/configuracion/areas" replace />} />
-            <Route path="/configuracion/perspectivas" element={<Navigate to="/configuracion/objetivos" replace />} />
-            <Route path="/configuracion/objetivos" element={<Administration profile={profile} initialModule="objectives" title="Objetivos" />} />
-            <Route path="/configuracion/kr" element={<Navigate to="/configuracion/objetivos" replace />} />
-            <Route path="/indicadores/configurar" element={<IndicatorsWizard />} />
-            <Route path="/indicadores/configurar/:indicatorId" element={<IndicatorsWizard />} />
-            <Route path="/indicadores/crear" element={<Navigate to="/indicadores/configurar" replace />} />
-            <Route path="/indicadores/variables" element={<Navigate to="/indicadores/configurar" replace />} />
+            <Route path="/configuracion/reglas-seguimiento" element={<Navigate to="/configuracion" replace />} />
+            <Route path="/configuracion/periodos" element={<Navigate to="/configuracion" replace />} />
+            <Route path="/configuracion/perspectivas" element={<Navigate to="/configuracion/objetivos-smart" replace />} />
+            <Route path="/configuracion/objetivos" element={<Navigate to="/configuracion/objetivos-smart" replace />} />
+            <Route path="/configuracion/kr" element={<Navigate to="/configuracion/objetivos-smart" replace />} />
+            <Route path="/indicadores/configurar" element={<Navigate to="/configuracion/objetivos-smart" replace />} />
+            <Route path="/indicadores/configurar/:indicatorId" element={<Navigate to="/configuracion/objetivos-smart" replace />} />
+            <Route path="/indicadores/crear" element={<Navigate to="/configuracion/objetivos-smart" replace />} />
+            <Route path="/indicadores/variables" element={<Navigate to="/configuracion/objetivos-smart" replace />} />
             <Route path="/seguimientos/lideres" element={<Tracking profile={profile} />} />
             <Route path="/seguimientos/evidencias" element={<EvidenceLibrary />} />
             <Route path="/resumen-lider" element={<><Watermark /><LeaderDashboard profile={profile} /></>} />
@@ -279,17 +292,17 @@ function AppShell({ onLogout, profile }) {
   </div>
 }
 
-function PageIntro({ eyebrow, title, action }) {
+function PageIntro({ eyebrow, title, description, action }) {
   return <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-    <div><p className="mb-1 text-[11px] font-bold uppercase tracking-[.16em] text-gen">{eyebrow}</p><h2 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px]">{title}</h2></div>{action}
+    <div><p className="mb-1 text-[11px] font-bold uppercase tracking-[.16em] text-gen">{eyebrow}</p><h2 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px]">{title}</h2>{description && <p className="mt-2 max-w-3xl text-sm font-medium leading-6 text-slate-500">{description}</p>}</div>{action}
   </div>
 }
 
-function MetricCard({ label, value, icon: Icon, tone = 'gen', trend }) {
+function MetricCard({ label, value, icon: Icon, tone = 'gen', trend, compact = false }) {
   const tones = { gen: 'bg-gen/10 text-gen', green: 'bg-green-50 text-green-600', amber: 'bg-amber-50 text-amber-600', red: 'bg-red-50 text-red-600', blue: 'bg-slate-50 text-slate-600', navy: 'bg-slate-50 text-slate-700' }
-  return <div className="card p-4 transition hover:-translate-y-0.5 hover:shadow-lg">
-    <div className="mb-4 flex items-start justify-between"><span className={`grid h-9 w-9 place-items-center rounded-xl ${tones[tone]}`}><Icon size={17} /></span>{trend && <span className="rounded-full bg-green-50 px-2 py-1 text-[10px] font-bold text-green-600">{trend}</span>}</div>
-    <p className="text-2xl font-bold tracking-tight text-slate-900">{value}</p><p className="mt-1 text-xs font-medium text-slate-400">{label}</p>
+  return <div className={`card transition hover:-translate-y-0.5 hover:shadow-lg ${compact ? 'p-2.5' : 'p-4'}`}>
+    <div className={`flex items-start justify-between ${compact ? 'mb-2' : 'mb-4'}`}><span className={`grid place-items-center rounded-xl ${tones[tone]} ${compact ? 'h-7 w-7' : 'h-9 w-9'}`}><Icon size={compact ? 14 : 17} /></span>{trend && <span className="rounded-full bg-green-50 px-2 py-1 text-[10px] font-bold text-green-600">{trend}</span>}</div>
+    <p className={`${compact ? 'text-xl' : 'text-2xl'} font-bold tracking-tight text-slate-900`}>{value}</p><p className={`${compact ? 'mt-0.5 text-[11px]' : 'mt-1 text-xs'} font-medium text-slate-400`}>{label}</p>
   </div>
 }
 
@@ -303,6 +316,10 @@ function Progress({ value, color = 'bg-gen', slim = false }) {
 
 function StatusBadge({ status }) {
   return <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-[10px] font-bold ${statusStyle[status] || statusStyle.Pendiente}`}>{status}</span>
+}
+
+function OverachievementBadge({ compact = false }) {
+  return <span className={`inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 text-[10px] font-bold text-amber-700 ${compact ? 'px-2 py-0.5' : 'px-2.5 py-1'}`}><Sparkles size={11} /> Sobrecumplido</span>
 }
 
 const allLeadersOption = 'Todos los líderes'
@@ -536,11 +553,14 @@ function Dashboard({ profile }) {
   const filteredPending = state.pending.filter(item => indicatorIds.has(String(item.indicator_id)) || filteredIndicators.some(indicator => sameName(indicator.name, item.indicator_name) && sameName(indicator.owner, item.leader_name)))
   const compliance = averageProgress(filteredIndicators)
   const completedCount = filteredIndicators.filter(item => item.measurement && (item.measurementStatus === 'Cumplido' || Number(item.progress) >= 100)).length
+  const overachievedCount = filteredIndicators.filter(item => item.isOverachieved).length
   const riskCount = filteredIndicators.filter(item => item.measurement && (item.measurementStatus === 'En riesgo' || Number(item.progress) < 80)).length
   const expiredCount = filteredIndicators.filter(item => item.status === 'FINALIZADO').length + filteredPending.filter(item => Number(item.days_overdue || 0) > 0).length
   const upcomingCount = filteredPending.filter(item => Number(item.days_overdue || 0) <= 0).length
   const leaderRows = buildExecutiveLeaderRows(filteredIndicators, filteredPending)
   const areaRows = buildExecutiveAreaRows(filteredIndicators)
+  const podiumRows = buildExecutivePodiumRows(filteredIndicators)
+  const overachievedPercentage = filteredIndicators.length ? Math.round((overachievedCount / filteredIndicators.length) * 100) : 0
   const chartData = [
     { name: 'Cumplidos', value: completedCount, color: '#16A34A' },
     { name: 'En riesgo', value: riskCount, color: '#D97706' },
@@ -554,9 +574,10 @@ function Dashboard({ profile }) {
     {!state.loading && state.error && <DashboardError message={state.error} />}
     {!state.loading && !state.error && !hasDashboardData && <DashboardEmpty />}
     {!state.loading && !state.error && hasDashboardData && <>
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <MetricCard label="Cumplimiento general" value={`${compliance}%`} icon={CircleGauge} tone="green" />
         <MetricCard label="Indicadores cumplidos" value={completedCount} icon={CheckCircle2} tone="green" />
+        <MetricCard label="Sobrecumplidos" value={overachievedCount} icon={Sparkles} tone="amber" />
         <MetricCard label="Indicadores en riesgo" value={riskCount} icon={ShieldAlert} tone="amber" />
         <MetricCard label="Objetivos vencidos" value={expiredCount} icon={XCircle} tone="red" />
         <MetricCard label="Próximos vencimientos" value={upcomingCount} icon={Clock3} tone="blue" />
@@ -573,6 +594,7 @@ function Dashboard({ profile }) {
               <p className="mt-1 text-xs font-bold uppercase tracking-wider text-slate-400">Cumplimiento general</p>
               <div className="mt-5 grid gap-2">
                 <div className="rounded-xl bg-green-50 px-4 py-3 text-sm font-bold text-green-700">Cumplidos: {completedCount}</div>
+                <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700">Sobrecumplidos: {overachievedCount} · {overachievedPercentage}%</div>
                 <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700">En riesgo: {riskCount}</div>
                 <div className="rounded-xl bg-red-50 px-4 py-3 text-sm font-bold text-red-700">Vencidos: {expiredCount}</div>
               </div>
@@ -581,7 +603,7 @@ function Dashboard({ profile }) {
         </div>
         <ExecutiveLeadersAttention rows={leaderRows} />
       </div>
-      <div className="grid gap-5 xl:grid-cols-[1fr]"><ExecutiveAreasIntervention rows={areaRows} /></div>
+      <div className="grid gap-5 xl:grid-cols-[1fr]"><ExecutivePodium rows={podiumRows} /><ExecutiveAreasIntervention rows={areaRows} /></div>
     </>}
   </>
 }
@@ -628,6 +650,17 @@ function buildExecutiveAreaRows(indicators) {
   }).sort((left, right) => right.priority - left.priority)
 }
 
+function buildExecutivePodiumRows(indicators) {
+  return [...indicators]
+    .filter(item => item.measurement && item.progress !== null)
+    .sort((left, right) => {
+      if (right.progress !== left.progress) return right.progress - left.progress
+      if (Number(right.isOverachieved) !== Number(left.isOverachieved)) return Number(right.isOverachieved) - Number(left.isOverachieved)
+      return String(left.name).localeCompare(String(right.name))
+    })
+    .slice(0, 3)
+}
+
 function ExecutiveLeadersAttention({ rows }) {
   const navigate = useNavigate()
   return <div className="card overflow-hidden">
@@ -664,6 +697,35 @@ function ExecutiveAreasIntervention({ rows }) {
       <thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-3">Área</th><th className="p-3">Cumplimiento</th><th className="hidden p-3 md:table-cell">Indicadores</th><th className="p-3">Indicadores en riesgo</th><th className="p-3">Estado</th></tr></thead>
       <tbody className="divide-y divide-slate-100">{rows.length ? rows.slice(0, 7).map(item => <tr key={item.area} className="hover:bg-slate-50"><td className="p-3"><p className="truncate text-sm font-bold text-slate-700">{item.area}</p><p className="text-[11px] text-slate-400 md:hidden">{item.indicators} indicadores</p></td><td className="p-3"><div className="flex items-center gap-2"><Progress value={item.compliance} slim color={item.compliance < 75 ? 'bg-red-500' : item.compliance < 90 ? 'bg-amber-500' : 'bg-gen'} /><span className="w-9 text-xs font-bold text-slate-700">{item.compliance}%</span></div></td><td className="hidden p-3 text-sm font-black text-slate-700 md:table-cell">{item.indicators}</td><td className="p-3 text-sm font-black text-amber-600">{item.risk}</td><td className="p-3"><StatusBadge status={item.status} /></td></tr>) : <tr><td colSpan="5" className="p-8 text-center text-sm font-medium text-slate-400">No hay áreas priorizadas.</td></tr>}</tbody>
     </table>
+  </div>
+}
+
+function ExecutivePodium({ rows }) {
+  const labels = ['Primer lugar', 'Segundo lugar', 'Tercer lugar']
+  const tones = ['bg-[#F5E7A1] text-[#8A6A00]', 'bg-slate-100 text-slate-700', 'bg-[#E9D7C3] text-[#8A5A2B]']
+
+  return <div className="card overflow-hidden">
+    <div className="border-b border-slate-100 p-5">
+      <ChartHeader title="Podio de Indicadores" subtitle="Mejor desempeño consolidado por cumplimiento." />
+    </div>
+    <div className="grid gap-4 p-5 lg:grid-cols-3">
+      {rows.length ? rows.map((item, index) => <article key={item.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${tones[index] || tones[2]}`}>{labels[index] || `Top ${index + 1}`}</span>
+            <h3 className="mt-3 text-base font-bold text-slate-900">{item.keyResult}</h3>
+            <p className="mt-1 text-sm font-medium text-slate-500">{item.objectiveTitle}</p>
+          </div>
+          {item.isOverachieved && <OverachievementBadge compact />}
+        </div>
+        <div className="mt-5 grid gap-3">
+          <CompactFact label="Área" value={item.area} />
+          <CompactFact label="Líder" value={item.owner} />
+          <CompactFact label="Período" value={item.latestPeriodName || 'Sin período'} />
+          <CompactFact label="Cumplimiento" value={`${item.progress}%`} />
+        </div>
+      </article>) : <div className="rounded-2xl border border-dashed border-slate-200 p-6 text-sm font-medium text-slate-400 lg:col-span-3">Todavía no hay indicadores con medición suficiente para construir el podio.</div>}
+    </div>
   </div>
 }
 
@@ -806,14 +868,36 @@ function formatDashboardDate(value) {
   return date.toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
-function mapIndicatorForUi(item, catalogs, keyResults = []) {
+function formatTargetValue(value, valueType = 'NUMBER', valueTypeLabel = null) {
+  return value === null || value === undefined ? 'Sin meta' : formatValueByType(value, valueType, valueTypeLabel)
+}
+
+function getEvaluatedMetaLabel(resultRow, fallbackTargetValue, valueType = 'NUMBER', valueTypeLabel = null) {
+  const evaluatedTarget = resultRow?.target_value_used ?? fallbackTargetValue
+  return formatTargetValue(evaluatedTarget, valueType, valueTypeLabel)
+}
+
+function mapIndicatorForUi(item, catalogs, keyResults = [], objectives = []) {
   const user = catalogs?.users?.find(candidate => candidate.id === item.assigned_user_id)
-  const area = catalogs?.areas?.find(candidate => candidate.id === user?.area_id)
   const keyResult = keyResults.find(candidate => candidate.id === item.key_result_id)
+  const objective = objectives.find(candidate => candidate.id === keyResult?.objective_id)
+  const area = catalogs?.areas?.find(candidate => candidate.id === user?.area_id)
+    || catalogs?.areas?.find(candidate => candidate.id === objective?.area_id)
   const periodicity = catalogs?.periodicities?.find(candidate => candidate.id === item.periodicity_id)
   const indicatorType = catalogs?.indicatorTypes?.find(candidate => String(candidate.id) === String(item.indicator_type_id))
     || defaultWizardCatalogs.indicatorTypes.find(candidate => String(candidate.id) === String(item.indicator_type_id))
-  const target = item.target_value === null || item.target_value === undefined ? 'Sin meta' : String(item.target_value)
+  const valueType = item.value_type || 'NUMBER'
+  const valueTypeLabel = item.value_type === 'CUSTOM' ? (item.value_type_label || 'Personalizado') : ({
+    NUMBER: 'Número',
+    PERCENTAGE: 'Porcentaje',
+    CURRENCY: 'Moneda',
+    HOURS: 'Horas',
+    DAYS: 'Días',
+    UNITS: 'Unidades',
+    PEOPLE: 'Personas',
+    DOCUMENTS: 'Documentos',
+  }[item.value_type] || 'Número')
+  const target = formatTargetValue(item.target_value, valueType, item.value_type_label)
   const objectiveType = normalizeObjectiveType(indicatorType?.name || item.tipo_objetivo || item.objective_type || item.indicator_type_name || item.type || (String(item.indicator_type_id) === '1' ? 'Estratégico' : String(item.indicator_type_id) === '2' ? 'Específico' : ''))
 
   return {
@@ -822,8 +906,12 @@ function mapIndicatorForUi(item, catalogs, keyResults = []) {
     owner: user?.name || `Usuario #${item.assigned_user_id}`,
     area: area?.name || 'Sin área',
     keyResult: keyResult?.title || keyResult?.name || `KR #${item.key_result_id}`,
+    objectiveTitle: objective?.title || 'Sin objetivo SMART',
     objectiveType,
+    valueType,
+    valueTypeLabel,
     periodicity: periodicity?.name || `Periodicidad #${item.periodicity_id}`,
+    generalMeta: target,
     meta: target,
     result: null,
     progress: null,
@@ -843,8 +931,8 @@ function normalizeObjectiveType(value) {
   return 'Sin tipo'
 }
 
-function mapIndicatorForBank(item, catalogs, keyResults = [], history = []) {
-  const mapped = mapIndicatorForUi(item, catalogs, keyResults)
+function mapIndicatorForBank(item, catalogs, keyResults = [], history = [], objectives = []) {
+  const mapped = mapIndicatorForUi(item, catalogs, keyResults, objectives)
   const latest = history[0]
   const lifecycleStatus = getIndicatorLifecycleStatus(item, history)
 
@@ -866,10 +954,14 @@ function mapIndicatorForBank(item, catalogs, keyResults = [], history = []) {
     ...mapped,
     formula: item.formula_expression || 'Sin fórmula',
     measurement: latest,
-    result: latest.result ?? 'Sin dato',
+    meta: getEvaluatedMetaLabel(latest, item.target_value, mapped.valueType, mapped.valueTypeLabel),
+    result: latest?.result !== null && latest?.result !== undefined ? formatValueByType(latest.result, mapped.valueType, item.value_type_label) : 'Sin dato',
     progress: normalizePercent(latest.compliance),
     status: lifecycleStatus,
     measurementStatus: mapResultStatus(latest.status),
+    targetValueUsed: latest.target_value_used ?? item.target_value,
+    isOverachieved: latest.is_overachieved === true,
+    latestPeriodName: latest.period_name || '',
     lastUpdate: formatDashboardDate(latest.submitted_at),
     history,
     evidences: history.filter(row => row.evidence).map(row => ({ ...row.evidence, submitted_at: row.submitted_at })),
@@ -1071,11 +1163,11 @@ function IndicatorDetailContent({ indicator, onBack, onEdit }) {
   return <section className="mx-auto w-full max-w-6xl rounded-2xl border border-slate-200 bg-white shadow-[0_8px_30px_rgba(31,41,55,0.04)]">
       <div className="border-b border-slate-100 px-6 py-5"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0"><p className="label text-gen">Detalle del Indicador</p><h2 className="mt-1 break-words text-xl font-black leading-tight text-slate-900">{indicator.name}</h2></div><button onClick={onBack} className="btn-ghost shrink-0"><ArrowLeft size={16} /> Volver</button></div></div>
       <div className="space-y-4 p-5">
-        <section className="card-pad !p-4"><ChartHeader title="Información del indicador" subtitle="Configuración funcional definida por QUALITY" /><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><Summary label="Tipo de indicador" value={indicator.objectiveType} /><Summary label="Responsable" value={indicator.owner} /><Summary label="KR" value={indicator.keyResult} /><Summary label="Periodicidad" value={indicator.periodicity} /><Summary label="Meta" value={indicator.meta} /><Summary label="Área" value={indicator.area} /><Summary label="Vigencia" value={indicator.due} /><Summary label="Estado indicador" value={indicator.status} /></div></section>
+        <section className="card-pad !p-4"><ChartHeader title="Información del indicador" subtitle="Configuración funcional definida por QUALITY" /><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><Summary label="Tipo de indicador" value={indicator.objectiveType} /><Summary label="Responsable" value={indicator.owner} /><Summary label="KR" value={indicator.keyResult} /><Summary label="Periodicidad" value={indicator.periodicity} /><Summary label="Meta" value={indicator.generalMeta || indicator.meta} /><Summary label="Área" value={indicator.area} /><Summary label="Vigencia" value={indicator.due} /><Summary label="Estado indicador" value={indicator.status} /></div></section>
         <section className="rounded-xl border border-slate-100 bg-slate-50 p-3"><p className="label">Fórmula</p><p className="mt-1 break-words font-mono text-sm font-semibold text-slate-600">{indicator.formula || 'Sin fórmula'}</p></section>
         <section className="card-pad !p-4"><h3 className="section-title mb-3">Variables</h3><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{indicator.variables?.length ? indicator.variables.map(variable => <div key={variable.id || variable.code} className="rounded-xl border border-slate-100 bg-white px-3 py-2"><p className="text-sm font-bold text-slate-700">{variable.displayName}</p><p className="mt-0.5 text-[11px] font-semibold text-slate-400">{variable.typeName || 'Sin tipo'}</p></div>) : <p className="rounded-xl border border-slate-100 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-500">No hay variables configuradas.</p>}</div></section>
         <section className="card-pad !p-4"><ChartHeader title="Última medición" subtitle="Datos del último seguimiento registrado por el líder" />{indicator.measurement ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5"><Summary label="Último periodo" value={indicator.measurement.period_name} /><Summary label="Resultado" value={indicator.result} /><Summary label="Cumplimiento" value={`${indicator.progress}%`} /><Summary label="Estado" value={indicator.measurementStatus} /><Summary label="Fecha" value={indicator.lastUpdate} /></div> : <p className="rounded-xl border border-slate-100 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-500">Aún no se ha registrado el primer seguimiento para este indicador.</p>}</section>
-        <section className="card overflow-hidden"><div className="border-b border-slate-100 p-4"><h3 className="section-title">Histórico</h3></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-3">Periodo</th><th className="p-3">Resultado</th><th className="p-3">Cumplimiento</th><th className="p-3">Estado</th><th className="p-3">Fecha de registro</th></tr></thead><tbody className="divide-y divide-slate-100">{indicator.history?.length ? indicator.history.map(item => <tr key={`${item.followup_id}-${item.submitted_at || item.period_name}`}><td className="p-3 text-sm font-bold text-slate-700">{item.period_name}</td><td className="p-3 text-xs font-semibold text-slate-500">{item.result ?? 'Sin dato'}</td><td className="p-3 text-xs font-semibold text-slate-500">{formatPercentValue(item.compliance)}</td><td className="p-3"><StatusBadge status={mapResultStatus(item.status)} /></td><td className="p-3 text-xs font-semibold text-slate-500">{formatDashboardDate(item.submitted_at)}</td></tr>) : <tr><td colSpan="5" className="p-6 text-center text-sm font-medium text-slate-400">No existen seguimientos registrados todavía.</td></tr>}</tbody></table></div></section>
+        <section className="card overflow-hidden"><div className="border-b border-slate-100 p-4"><h3 className="section-title">Histórico</h3></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[860px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-3">Periodo</th><th className="p-3">Meta evaluada</th><th className="p-3">Resultado</th><th className="p-3">Cumplimiento</th><th className="p-3">Estado</th><th className="p-3">Fecha de registro</th></tr></thead><tbody className="divide-y divide-slate-100">{indicator.history?.length ? indicator.history.map(item => <tr key={`${item.followup_id}-${item.submitted_at || item.period_name}`}><td className="p-3 text-sm font-bold text-slate-700">{item.period_name}</td><td className="p-3 text-xs font-semibold text-slate-500">{item.target_value_used !== null && item.target_value_used !== undefined ? formatValueByType(item.target_value_used, indicator.valueType, indicator.valueTypeLabel) : (indicator.generalMeta || indicator.meta)}</td><td className="p-3 text-xs font-semibold text-slate-500">{item.result !== null && item.result !== undefined ? formatValueByType(item.result, indicator.valueType, indicator.valueTypeLabel) : 'Sin dato'}</td><td className="p-3 text-xs font-semibold text-slate-500">{formatPercentValue(item.compliance)}</td><td className="p-3"><div className="flex items-center gap-2"><StatusBadge status={mapResultStatus(item.status)} />{item.is_overachieved && <OverachievementBadge compact />}</div></td><td className="p-3 text-xs font-semibold text-slate-500">{formatDashboardDate(item.submitted_at)}</td></tr>) : <tr><td colSpan="6" className="p-6 text-center text-sm font-medium text-slate-400">No existen seguimientos registrados todavía.</td></tr>}</tbody></table></div></section>
         <section className="card overflow-hidden"><div className="border-b border-slate-100 p-4"><h3 className="section-title">Evidencias</h3></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[560px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-3">Archivo</th><th className="p-3">Fecha</th><th className="p-3">Descargar</th></tr></thead><tbody className="divide-y divide-slate-100">{indicator.evidences?.length ? indicator.evidences.map(evidence => <tr key={evidence.id || evidence.file_name}><td className="p-3 text-sm font-bold text-slate-700">{evidence.file_name || 'Evidencia sin nombre'}</td><td className="p-3 text-xs font-semibold text-slate-500">{formatDashboardDate(evidence.submitted_at)}</td><td className="p-3">{evidence.file_path ? <a href={evidence.file_path} className="rounded-lg bg-gen/10 px-3 py-2 text-[11px] font-bold text-gen">Descargar</a> : <button disabled className="rounded-lg bg-slate-100 px-3 py-2 text-[11px] font-bold text-slate-400">Descargar</button>}</td></tr>) : <tr><td colSpan="3" className="p-6 text-center text-sm font-medium text-slate-400">No hay evidencias registradas.</td></tr>}</tbody></table></div></section>
       </div>
       <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4">{onEdit && <button onClick={onEdit} className="btn-primary"><Pencil size={16} /> Editar indicador</button>}</div>
@@ -1107,6 +1199,7 @@ function LeaderIndicatorsPage({ profile }) {
 
   const rows = buildLeaderIndicatorRows(state, profile)
   const completed = rows.filter(item => item.measurementStatus === 'Cumplido').length
+  const overachieved = rows.filter(item => item.isOverachieved).length
   const pending = rows.filter(item => item.pendingFollowup).length
   const stale = rows.filter(item => !item.measurement).length
   const dueSoon = [...rows]
@@ -1126,8 +1219,8 @@ function LeaderIndicatorsPage({ profile }) {
     {state.loading && <DashboardLoading />}
     {!state.loading && state.error && <DashboardError message={state.error} />}
     {!state.loading && !state.error && <>
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4"><MetricCard label="Mis indicadores" value={rows.length} icon={Target} tone="navy" /><MetricCard label="Cumplidos" value={completed} icon={CheckCircle2} tone="green" /><MetricCard label="Pendientes" value={pending} icon={Clock3} tone="amber" /><MetricCard label="Sin actualizar" value={stale} icon={Bell} tone="blue" /></div>
-      <div className="card overflow-hidden"><div className="flex items-center justify-between border-b border-slate-100 p-5"><div><h3 className="section-title">Indicadores asignados</h3><p className="section-kicker mt-1">Solo indicadores bajo responsabilidad del líder</p></div></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[1180px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-4">Indicador</th><th className="p-4">Meta</th><th className="p-4">Resultado</th><th className="p-4">Cumplimiento</th><th className="p-4">Estado</th><th className="p-4">Última actualización</th><th className="p-4">Acciones</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(row => <tr key={row.id} className="hover:bg-slate-50"><td className="p-4"><button type="button" onClick={() => navigate(`/indicadores/${row.id}`)} className="text-left"><p className="text-sm font-bold text-slate-700">{row.name}</p><p className="text-[11px] text-slate-400">{row.keyResult} · {row.periodicity}</p></button></td><td className="p-4 text-xs font-semibold text-slate-500">{row.meta}</td><td className="p-4 text-xs font-bold text-slate-700">{row.measurement ? row.result : 'Pendiente de medición'}</td><td className="p-4">{row.measurement ? <div className="flex w-40 items-center gap-3"><Progress value={row.progress} slim color={row.progress < 75 ? 'bg-red-500' : row.progress < 90 ? 'bg-amber-500' : 'bg-gen'} /><span className="text-xs font-bold text-slate-700">{row.progress}%</span></div> : <span className="text-xs font-semibold text-slate-400">Pendiente</span>}</td><td className="p-4"><StatusBadge status={row.measurementStatus || row.status} /></td><td className="p-4 text-xs font-semibold text-slate-500">{row.measurement ? row.lastUpdate : 'Pendiente'}</td><td className="p-4 align-middle"><div className="flex min-w-max items-center gap-2"><button type="button" title="Ver detalle" aria-label="Ver detalle" onClick={() => navigate(`/indicadores/${row.id}`)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition duration-200 hover:scale-105 hover:border-slate-300 hover:bg-slate-50"><Eye size={16} /></button><button type="button" title="Ver seguimiento" aria-label="Ver seguimiento" onClick={() => navigate(`/indicadores/${row.id}`)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-navy transition duration-200 hover:scale-105 hover:border-slate-300 hover:bg-slate-50"><FileText size={16} /></button><button type="button" title={row.pendingFollowup ? 'Registrar seguimiento' : 'El seguimiento para este período ya fue registrado.'} aria-label={row.pendingFollowup ? 'Registrar seguimiento' : 'El seguimiento para este período ya fue registrado.'} onClick={() => row.pendingFollowup && navigate('/seguimiento', { state: { indicatorId: row.id } })} disabled={!row.pendingFollowup} className={`grid h-9 w-9 place-items-center rounded-lg transition duration-200 ${row.pendingFollowup ? 'bg-gen/10 text-gen hover:scale-105 hover:bg-gen hover:text-white' : 'cursor-not-allowed bg-slate-100 text-slate-400'}`}><CirclePlus size={17} /></button></div></td></tr>) : <tr><td colSpan="7" className="p-8 text-center text-sm font-medium text-slate-400">No tienes indicadores asignados.</td></tr>}</tbody></table></div></div>
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5"><MetricCard label="Mis indicadores" value={rows.length} icon={Target} tone="navy" /><MetricCard label="Cumplidos" value={completed} icon={CheckCircle2} tone="green" /><MetricCard label="Sobrecumplidos" value={overachieved} icon={Sparkles} tone="amber" /><MetricCard label="Pendientes" value={pending} icon={Clock3} tone="amber" /><MetricCard label="Sin actualizar" value={stale} icon={Bell} tone="blue" /></div>
+      <div className="card overflow-hidden"><div className="flex items-center justify-between border-b border-slate-100 p-5"><div><h3 className="section-title">Indicadores asignados</h3><p className="section-kicker mt-1">Solo indicadores bajo responsabilidad del líder</p></div></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[1180px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-4">Indicador</th><th className="p-4">Meta</th><th className="p-4">Resultado</th><th className="p-4">Cumplimiento</th><th className="p-4">Estado</th><th className="p-4">Última actualización</th><th className="p-4">Acciones</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(row => <tr key={row.id} className="hover:bg-slate-50"><td className="p-4"><button type="button" onClick={() => navigate(`/indicadores/${row.id}`)} className="text-left"><p className="text-sm font-bold text-slate-700">{row.name}</p><p className="text-[11px] text-slate-400">{row.keyResult} · {row.periodicity}</p></button></td><td className="p-4 text-xs font-semibold text-slate-500">{row.meta}</td><td className="p-4 text-xs font-bold text-slate-700">{row.measurement ? row.result : 'Pendiente de medición'}</td><td className="p-4">{row.measurement ? <div className="flex w-40 items-center gap-3"><Progress value={row.progress} slim color={row.progress < 75 ? 'bg-red-500' : row.progress < 90 ? 'bg-amber-500' : 'bg-gen'} /><span className="text-xs font-bold text-slate-700">{row.progress}%</span></div> : <span className="text-xs font-semibold text-slate-400">Pendiente</span>}</td><td className="p-4"><div className="flex items-center gap-2"><StatusBadge status={row.measurementStatus || row.status} />{row.isOverachieved && <OverachievementBadge compact />}</div></td><td className="p-4 text-xs font-semibold text-slate-500">{row.measurement ? row.lastUpdate : 'Pendiente'}</td><td className="p-4 align-middle"><div className="flex min-w-max items-center gap-2"><button type="button" title="Ver detalle" aria-label="Ver detalle" onClick={() => navigate(`/indicadores/${row.id}`)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition duration-200 hover:scale-105 hover:border-slate-300 hover:bg-slate-50"><Eye size={16} /></button><button type="button" title="Ver seguimiento" aria-label="Ver seguimiento" onClick={() => navigate(`/indicadores/${row.id}`)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-navy transition duration-200 hover:scale-105 hover:border-slate-300 hover:bg-slate-50"><FileText size={16} /></button><button type="button" title={row.pendingFollowup ? 'Registrar seguimiento' : 'El seguimiento para este período ya fue registrado.'} aria-label={row.pendingFollowup ? 'Registrar seguimiento' : 'El seguimiento para este período ya fue registrado.'} onClick={() => row.pendingFollowup && navigate('/seguimiento', { state: { indicatorId: row.id } })} disabled={!row.pendingFollowup} className={`grid h-9 w-9 place-items-center rounded-lg transition duration-200 ${row.pendingFollowup ? 'bg-gen/10 text-gen hover:scale-105 hover:bg-gen hover:text-white' : 'cursor-not-allowed bg-slate-100 text-slate-400'}`}><CirclePlus size={17} /></button></div></td></tr>) : <tr><td colSpan="7" className="p-8 text-center text-sm font-medium text-slate-400">No tienes indicadores asignados.</td></tr>}</tbody></table></div></div>
       <div className="card mt-6 overflow-hidden"><div className="border-b border-slate-100 p-5"><h3 className="section-title">Próximos vencimientos</h3><p className="section-kicker mt-1">Indicadores con fecha límite próxima</p></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[760px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-4">Indicador</th><th className="p-4">Fecha límite</th><th className="p-4">Estado</th><th className="p-4">Acción</th></tr></thead><tbody className="divide-y divide-slate-100">{dueSoon.length ? dueSoon.map(row => <tr key={`due-${row.id}`} className="hover:bg-slate-50"><td className="p-4"><p className="text-sm font-bold text-slate-700">{row.name}</p><p className="text-[11px] text-slate-400">{row.pendingFollowup?.period_name || 'Vigencia del indicador'}</p></td><td className="p-4 text-xs font-semibold text-slate-500">{formatDashboardDate(row.pendingFollowup?.due_date || row.due)}</td><td className="p-4"><StatusBadge status={row.pendingFollowup ? row.status : row.measurementStatus || row.status} /></td><td className="p-4"><button onClick={() => navigate(`/indicadores/${row.id}`)} className="rounded-lg bg-slate-100 px-3 py-2 text-[11px] font-bold text-slate-600 hover:bg-slate-200">Ver detalle</button></td></tr>) : <tr><td colSpan="4" className="p-8 text-center text-sm font-medium text-slate-400">No hay próximos vencimientos.</td></tr>}</tbody></table></div></div>
     </>}
   </>
@@ -1162,6 +1255,7 @@ function LeaderCompliancePage({ profile }) {
 
   const rows = buildLeaderIndicatorRows(state, profile)
   const completed = rows.filter(item => item.measurementStatus === 'Cumplido').length
+  const overachieved = rows.filter(item => item.isOverachieved).length
   const risk = rows.filter(item => item.measurementStatus === 'En riesgo').length
   const pending = rows.filter(item => !item.measurement).length
   const expired = state.pending.filter(item => String(item.leader_id) === String(profile.id) && Number(item.days_overdue || 0) > 0).length
@@ -1172,12 +1266,12 @@ function LeaderCompliancePage({ profile }) {
     <PageIntro eyebrow="Cumplimiento" title="Cumplimiento" description="Resumen de desempeño de tus indicadores asignados. Esta vista es solo consulta." />
     {state.loading && <DashboardLoading />}
     {!state.loading && state.error && <DashboardError message={state.error} />}
-    {!state.loading && !state.error && <><div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5"><MetricCard label="Cumplidos" value={completed} icon={CheckCircle2} tone="green" /><MetricCard label="En riesgo" value={risk} icon={ShieldAlert} tone="amber" /><MetricCard label="Sin medición" value={pending} icon={Clock3} tone="blue" /><MetricCard label="Vencidos" value={expired} icon={AlertCircle} tone="red" /><MetricCard label="Promedio" value={`${average}%`} icon={CircleGauge} tone="navy" /></div><div className="grid gap-6 xl:grid-cols-[.9fr_1.1fr]"><div className="card-pad"><ChartHeader title="Promedio de cumplimiento" subtitle="Distribución por indicadores medidos" /><div className="h-[280px]">{chartRows.length ? <ResponsiveContainer><BarChart data={chartRows}><CartesianGrid vertical={false} stroke="#EEF0E8" /><XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10 }} /><YAxis axisLine={false} tickLine={false} /><Tooltip /><Bar dataKey="value" radius={[8, 8, 0, 0]} fill="#818E53" /></BarChart></ResponsiveContainer> : <div className="grid h-full place-items-center text-sm font-semibold text-slate-400">No existen seguimientos registrados todavía.</div>}</div></div><div className="card overflow-hidden"><div className="border-b border-slate-100 p-5"><h3 className="section-title">Indicadores</h3><p className="section-kicker mt-1">Resumen sin edición ni registro</p></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-4">Indicador</th><th className="p-4">Meta</th><th className="p-4">Último seguimiento</th><th className="p-4">Cumplimiento</th><th className="p-4">Estado indicador</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(item => <tr key={item.id} onClick={() => navigate(`/indicadores/${item.id}`)} className="cursor-pointer hover:bg-slate-50"><td className="p-4 text-sm font-bold text-slate-700">{item.name}</td><td className="p-4 text-xs font-semibold text-slate-500">{item.meta}</td><td className="p-4 text-xs font-semibold text-slate-500">{item.measurement ? item.result : 'Pendiente de primera medición'}</td><td className="p-4">{item.measurement ? <div className="flex w-40 items-center gap-3"><Progress value={item.progress} slim color={item.progress < 75 ? 'bg-red-500' : item.progress < 90 ? 'bg-amber-500' : 'bg-gen'} /><span className="text-xs font-bold text-slate-700">{item.progress}%</span></div> : <span className="text-xs font-semibold text-slate-400">Pendiente</span>}</td><td className="p-4"><StatusBadge status={item.status} /></td></tr>) : <tr><td colSpan="5" className="p-8 text-center text-sm font-medium text-slate-400">No hay indicadores asignados.</td></tr>}</tbody></table></div></div></div></>}
+    {!state.loading && !state.error && <><div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-6"><MetricCard label="Cumplidos" value={completed} icon={CheckCircle2} tone="green" /><MetricCard label="Sobrecumplidos" value={overachieved} icon={Sparkles} tone="amber" /><MetricCard label="En riesgo" value={risk} icon={ShieldAlert} tone="amber" /><MetricCard label="Sin medición" value={pending} icon={Clock3} tone="blue" /><MetricCard label="Vencidos" value={expired} icon={AlertCircle} tone="red" /><MetricCard label="Promedio" value={`${average}%`} icon={CircleGauge} tone="navy" /></div><div className="grid gap-6 xl:grid-cols-[.9fr_1.1fr]"><div className="card-pad"><ChartHeader title="Promedio de cumplimiento" subtitle="Distribución por indicadores medidos" /><div className="h-[280px]">{chartRows.length ? <ResponsiveContainer><BarChart data={chartRows}><CartesianGrid vertical={false} stroke="#EEF0E8" /><XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10 }} /><YAxis axisLine={false} tickLine={false} /><Tooltip /><Bar dataKey="value" radius={[8, 8, 0, 0]} fill="#818E53" /></BarChart></ResponsiveContainer> : <div className="grid h-full place-items-center text-sm font-semibold text-slate-400">No existen seguimientos registrados todavía.</div>}</div></div><div className="card overflow-hidden"><div className="border-b border-slate-100 p-5"><h3 className="section-title">Indicadores</h3><p className="section-kicker mt-1">Resumen sin edición ni registro</p></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[760px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-4">Indicador</th><th className="p-4">Meta</th><th className="p-4">Último seguimiento</th><th className="p-4">Cumplimiento</th><th className="p-4">Estado indicador</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(item => <tr key={item.id} onClick={() => navigate(`/indicadores/${item.id}`)} className="cursor-pointer hover:bg-slate-50"><td className="p-4 text-sm font-bold text-slate-700">{item.name}</td><td className="p-4 text-xs font-semibold text-slate-500">{item.meta}</td><td className="p-4 text-xs font-semibold text-slate-500">{item.measurement ? item.result : 'Pendiente de primera medición'}</td><td className="p-4">{item.measurement ? <div className="flex w-40 items-center gap-3"><Progress value={item.progress} slim color={item.progress < 75 ? 'bg-red-500' : item.progress < 90 ? 'bg-amber-500' : 'bg-gen'} /><span className="text-xs font-bold text-slate-700">{item.progress}%</span></div> : <span className="text-xs font-semibold text-slate-400">Pendiente</span>}</td><td className="p-4"><div className="flex items-center gap-2"><StatusBadge status={item.status} />{item.isOverachieved && <OverachievementBadge compact />}</div></td></tr>) : <tr><td colSpan="5" className="p-8 text-center text-sm font-medium text-slate-400">No hay indicadores asignados.</td></tr>}</tbody></table></div></div></div></>}
   </>
 }
 
 function LeaderHistoryTable({ row }) {
-  return <section className="card overflow-hidden"><div className="flex flex-col gap-2 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between"><h3 className="section-title">Histórico</h3><button onClick={() => downloadHistory(row)} className="btn-ghost !px-3 !py-2"><FileBarChart size={14} /> Descargar histórico en Excel</button></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[820px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-3">Periodo</th><th className="p-3">Resultado</th><th className="p-3">Cumplimiento</th><th className="p-3">Estado</th><th className="p-3">Fecha de registro</th><th className="p-3">Evidencia</th></tr></thead><tbody className="divide-y divide-slate-100">{row.history.length ? row.history.map(item => <tr key={`${item.followup_id}-${item.submitted_at || item.period_name}`}><td className="p-3 text-sm font-bold text-slate-700">{item.period_name}</td><td className="p-3 text-xs font-semibold text-slate-500">{item.result ?? 'Sin dato'}</td><td className="p-3 text-xs font-semibold text-slate-500">{formatPercentValue(item.compliance)}</td><td className="p-3"><StatusBadge status={mapResultStatus(item.status)} /></td><td className="p-3 text-xs font-semibold text-slate-500">{formatDashboardDate(item.submitted_at)}</td><td className="p-3 text-xs font-semibold text-slate-500">{item.evidence?.file_name || 'Sin evidencia'}</td></tr>) : <tr><td colSpan="6" className="p-6 text-center text-sm font-medium text-slate-400">No hay histórico reportado.</td></tr>}</tbody></table></div></section>
+  return <section className="card overflow-hidden"><div className="flex flex-col gap-2 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between"><h3 className="section-title">Histórico</h3><button onClick={() => downloadHistory(row)} className="btn-ghost !px-3 !py-2"><FileBarChart size={14} /> Descargar histórico en Excel</button></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[920px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-3">Periodo</th><th className="p-3">Meta evaluada</th><th className="p-3">Resultado</th><th className="p-3">Cumplimiento</th><th className="p-3">Estado</th><th className="p-3">Fecha de registro</th><th className="p-3">Evidencia</th></tr></thead><tbody className="divide-y divide-slate-100">{row.history.length ? row.history.map(item => <tr key={`${item.followup_id}-${item.submitted_at || item.period_name}`}><td className="p-3 text-sm font-bold text-slate-700">{item.period_name}</td><td className="p-3 text-xs font-semibold text-slate-500">{item.target_value_used !== null && item.target_value_used !== undefined ? formatValueByType(item.target_value_used, row.valueType, row.valueTypeLabel) : (row.generalMeta || row.meta)}</td><td className="p-3 text-xs font-semibold text-slate-500">{item.result !== null && item.result !== undefined ? formatValueByType(item.result, row.valueType, row.valueTypeLabel) : 'Sin dato'}</td><td className="p-3 text-xs font-semibold text-slate-500">{formatPercentValue(item.compliance)}</td><td className="p-3"><div className="flex items-center gap-2"><StatusBadge status={mapResultStatus(item.status)} />{item.is_overachieved && <OverachievementBadge compact />}</div></td><td className="p-3 text-xs font-semibold text-slate-500">{formatDashboardDate(item.submitted_at)}</td><td className="p-3 text-xs font-semibold text-slate-500">{item.evidence?.file_name || 'Sin evidencia'}</td></tr>) : <tr><td colSpan="7" className="p-6 text-center text-sm font-medium text-slate-400">No hay histórico reportado.</td></tr>}</tbody></table></div></section>
 }
 
 function LeaderEvidenceList({ row }) {
@@ -1186,7 +1280,7 @@ function LeaderEvidenceList({ row }) {
 
 function buildLeaderIndicatorRows(state, profile) {
   return state.indicators.map(indicator => {
-    const mapped = mapIndicatorForUi(indicator, state.catalogs, state.keyResults)
+    const mapped = mapIndicatorForUi(indicator, state.catalogs, state.keyResults, state.objectives)
     const keyResult = state.keyResults.find(item => item.id === indicator.key_result_id)
     const objective = state.objectives.find(item => item.id === keyResult?.objective_id)
     const history = state.histories[indicator.id] || []
@@ -1206,10 +1300,13 @@ function buildLeaderIndicatorRows(state, profile) {
       objective: objective?.title || 'Sin objetivo',
       owner: profile.name,
       measurement: latest || null,
-      result: latest?.result ?? null,
+      meta: getEvaluatedMetaLabel(latest, indicator.target_value, mapped.valueType, mapped.valueTypeLabel),
+      result: latest?.result !== null && latest?.result !== undefined ? formatValueByType(latest.result, mapped.valueType, indicator.value_type_label) : null,
       progress,
       status,
       measurementStatus: latest ? mapResultStatus(latest.status) : null,
+      targetValueUsed: latest?.target_value_used ?? indicator.target_value,
+      isOverachieved: latest?.is_overachieved === true,
       nextFollowup: pending ? `${pending.period_name} · vence ${formatDashboardDate(pending.due_date)}` : '',
       pendingFollowup: pending,
       variables,
@@ -1223,7 +1320,9 @@ function buildLeaderTrackingRows(state, profile, visibleFollowups) {
   return state.indicators
     .filter(indicator => String(indicator.assigned_user_id) === String(profile?.id))
     .map(indicator => {
-      const mapped = mapIndicatorForUi(indicator, state.catalogs, state.keyResults)
+      const mapped = mapIndicatorForUi(indicator, state.catalogs, state.keyResults, state.objectives)
+      const keyResult = state.keyResults.find(item => String(item.id) === String(indicator.key_result_id))
+      const objective = state.objectives.find(item => String(item.id) === String(keyResult?.objective_id))
       const history = state.histories[indicator.id] || []
       const latestHistory = history[0]
       const pendingFollowup = visibleFollowups.find(item => String(item.indicator_id) === String(indicator.id))
@@ -1234,7 +1333,11 @@ function buildLeaderTrackingRows(state, profile, visibleFollowups) {
         ...mapped,
         id: indicator.id,
         name: indicator.name,
-        result: latestHistory?.result ?? null,
+        objectiveId: objective?.id || null,
+        objectiveTitle: objective?.title || 'Sin objetivo SMART',
+        keyResultTitle: keyResult?.title || mapped.keyResult,
+        meta: getEvaluatedMetaLabel(latestHistory, indicator.target_value, mapped.valueType, mapped.valueTypeLabel),
+        result: latestHistory?.result !== null && latestHistory?.result !== undefined ? formatValueByType(latestHistory.result, mapped.valueType, indicator.value_type_label) : null,
         progress,
         status: pendingFollowup ? (hasOverduePending ? 'Vencido' : 'Pendiente') : getIndicatorLifecycleStatus(indicator, history),
         dueDate: pendingFollowup?.due_date || indicator.end_date,
@@ -1244,10 +1347,32 @@ function buildLeaderTrackingRows(state, profile, visibleFollowups) {
     })
 }
 
+function groupLeaderTrackingRowsByObjective(rows) {
+  const grouped = rows.reduce((acc, row) => {
+    const groupKey = row.objectiveId || row.objectiveTitle || 'Sin objetivo SMART'
+    if (!acc.has(groupKey)) {
+      acc.set(groupKey, {
+        id: groupKey,
+        title: row.objectiveTitle || 'Sin objetivo SMART',
+        items: [],
+      })
+    }
+    acc.get(groupKey).items.push(row)
+    return acc
+  }, new Map())
+
+  return Array.from(grouped.values())
+    .map(group => ({
+      ...group,
+      items: group.items.sort((left, right) => String(left.keyResultTitle || left.name).localeCompare(String(right.keyResultTitle || right.name))),
+    }))
+    .sort((left, right) => left.title.localeCompare(right.title))
+}
+
 function buildConsultTrackingRows(state, followups) {
   return followups.map(followup => {
     const indicator = state.indicators.find(item => String(item.id) === String(followup.indicator_id)) || state.indicators.find(item => sameName(item.name, followup.indicator_name))
-    const mapped = indicator ? mapIndicatorForUi(indicator, state.catalogs, state.keyResults) : {
+    const mapped = indicator ? mapIndicatorForUi(indicator, state.catalogs, state.keyResults, state.objectives) : {
       id: followup.indicator_id,
       name: followup.indicator_name,
       owner: followup.leader_name,
@@ -1263,7 +1388,8 @@ function buildConsultTrackingRows(state, followups) {
       id: indicator?.id || followup.indicator_id,
       name: followup.indicator_name || mapped.name,
       owner: followup.leader_name || mapped.owner,
-      result: latestHistory?.result ?? null,
+      meta: getEvaluatedMetaLabel(latestHistory, indicator?.target_value, mapped.valueType, mapped.valueTypeLabel),
+      result: latestHistory?.result !== null && latestHistory?.result !== undefined ? formatValueByType(latestHistory.result, mapped.valueType, indicator?.value_type_label) : null,
       progress,
       status: overdue ? 'Vencido' : 'Pendiente',
       dueDate: followup.due_date,
@@ -1278,6 +1404,105 @@ function TrackingTable({ rows, role, onRegister }) {
   const canRegister = role === 'LEADER'
 
   return <div className="card overflow-hidden"><div className="flex items-center justify-between border-b border-slate-100 p-5"><div><h3 className="section-title">Seguimiento de indicadores</h3><p className="section-kicker mt-1">{rows.length} registros según filtros aplicados</p></div></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[1240px] text-left"><thead><tr className="bg-slate-50/70 text-[10px] font-bold uppercase tracking-[.12em] text-slate-400"><th className="px-5 py-3">Indicador</th><th className="px-5 py-3">Responsable</th><th className="px-5 py-3">Estado</th><th className="px-5 py-3">Meta</th><th className="px-5 py-3">Resultado</th><th className="px-5 py-3">Cumplimiento</th><th className="px-5 py-3">Fecha límite</th><th className="px-5 py-3">Acciones</th></tr></thead><tbody className="divide-y divide-slate-100">{rows.length ? rows.map(item => <tr key={`${item.id}-${item.pendingFollowup?.followup_id || item.latestHistory?.followup_id || 'row'}`} className="group hover:bg-slate-50/60"><td className="px-5 py-4"><button type="button" onClick={() => navigate(`/indicadores/${item.id}`)} className="flex items-center gap-3 text-left"><div className="grid h-9 w-9 place-items-center rounded-lg bg-gen/10 text-gen"><Target size={16} /></div><div><p className="text-sm font-bold text-slate-700">{item.name}</p><p className="text-[11px] text-slate-400">{item.pendingFollowup?.period_name || item.latestHistory?.period_name || 'Sin periodo pendiente'}</p></div></button></td><td className="px-5 py-4 text-xs font-medium text-slate-500">{item.owner}</td><td className="px-5 py-4"><StatusBadge status={item.status || 'Pendiente'} /></td><td className="px-5 py-4 text-xs font-semibold text-slate-500">{item.meta || 'Sin meta'}</td><td className="px-5 py-4 text-xs font-bold text-slate-700">{item.latestHistory ? item.result : 'Pendiente de medición'}</td><td className="px-5 py-4">{item.latestHistory ? <div className="flex w-36 items-center gap-3"><Progress value={item.progress} slim color={item.progress < 75 ? 'bg-red-500' : item.progress < 90 ? 'bg-amber-500' : 'bg-gen'} /><span className="text-xs font-bold text-slate-600">{item.progress}%</span></div> : <span className="text-xs font-semibold text-slate-400">Pendiente</span>}</td><td className="px-5 py-4 text-xs font-medium text-slate-500">{formatDashboardDate(item.dueDate)}</td><td className="px-5 py-4 align-middle"><div className="flex min-w-max items-center gap-2"><button type="button" title="Ver detalle" aria-label="Ver detalle" onClick={() => navigate(`/indicadores/${item.id}`)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition duration-200 hover:scale-105 hover:border-slate-300 hover:bg-slate-50"><Eye size={16} /></button><button type="button" title="Ver seguimiento" aria-label="Ver seguimiento" onClick={() => navigate(`/indicadores/${item.id}`)} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-navy transition duration-200 hover:scale-105 hover:border-slate-300 hover:bg-slate-50"><FileText size={16} /></button>{canRegister && <button type="button" title={item.pendingFollowup ? 'Registrar seguimiento' : 'El seguimiento para este período ya fue registrado.'} aria-label={item.pendingFollowup ? 'Registrar seguimiento' : 'El seguimiento para este período ya fue registrado.'} onClick={() => item.pendingFollowup && onRegister(item.pendingFollowup)} disabled={!item.pendingFollowup} className={`grid h-9 w-9 place-items-center rounded-lg transition duration-200 ${item.pendingFollowup ? 'bg-gen/10 text-gen hover:scale-105 hover:bg-gen hover:text-white' : 'cursor-not-allowed bg-slate-100 text-slate-400'}`}><CirclePlus size={17} /></button>}</div></td></tr>) : <tr><td colSpan="8" className="px-5 py-8 text-center text-sm font-medium text-slate-400">No hay información disponible.</td></tr>}</tbody></table></div></div>
+}
+
+function LeaderTrackingByObjective({ rows, onRegister }) {
+  const navigate = useNavigate()
+  const groupedObjectives = groupLeaderTrackingRowsByObjective(rows)
+  const [selectedObjectiveId, setSelectedObjectiveId] = useState(null)
+
+  const selectedObjective = groupedObjectives.find(objective => String(objective.id) === String(selectedObjectiveId)) || null
+
+  function buildObjectiveSummary(objective) {
+    const pending = objective.items.filter(item => item.pendingFollowup).length
+    const overdue = objective.items.filter(item => item.pendingFollowup && Number(item.pendingFollowup.days_overdue || 0) > 0).length
+    const reported = objective.items.filter(item => item.latestHistory).length
+    const measured = objective.items.filter(item => item.progress !== null && item.progress !== undefined)
+    const compliance = measured.length ? Math.round(measured.reduce((sum, item) => sum + item.progress, 0) / measured.length) : null
+
+    return {
+      total: objective.items.length,
+      pending,
+      overdue,
+      reported,
+      compliance,
+    }
+  }
+
+  if (selectedObjective) {
+    return <div className="space-y-5">
+      <button type="button" onClick={() => setSelectedObjectiveId(null)} className="inline-flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-gen"><ArrowLeft size={15} /> Volver al listado de objetivos</button>
+      <section className="card overflow-hidden">
+        <div className="border-b border-slate-100 p-5">
+          <p className="text-[10px] font-bold uppercase tracking-[.14em] text-gen">Objetivo SMART</p>
+          <h3 className="mt-1 text-lg font-bold text-slate-900">{selectedObjective.title}</h3>
+          <p className="section-kicker mt-1">{selectedObjective.items.length} KR / Indicador{selectedObjective.items.length === 1 ? '' : 'es'} asociado{selectedObjective.items.length === 1 ? '' : 's'}</p>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {selectedObjective.items.map(item => <div key={`${item.id}-${item.pendingFollowup?.followup_id || item.latestHistory?.followup_id || 'row'}`} className="p-5">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div className="min-w-0">
+                <p className="text-base font-bold text-slate-800">{item.keyResultTitle || item.name}</p>
+                <p className="mt-1 text-sm font-medium text-slate-500">{item.name}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button type="button" onClick={() => navigate(`/indicadores/${item.id}`)} className="btn-ghost !px-3 !py-2"><Eye size={14} /> Ver detalle</button>
+                <button type="button" onClick={() => item.pendingFollowup && onRegister(item.pendingFollowup)} disabled={!item.pendingFollowup} className={`btn-primary !px-3 !py-2 ${item.pendingFollowup ? '' : 'cursor-not-allowed opacity-50'}`}><CirclePlus size={14} /> Registrar seguimiento</button>
+              </div>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+              <CompactFact label="Periodo" value={item.pendingFollowup?.period_name || item.latestHistory?.period_name || 'Sin periodo'} />
+              <CompactFact label="Fecha límite" value={formatDashboardDate(item.dueDate)} />
+              <CompactFact label="Meta" value={item.meta || 'Sin meta'} />
+              <CompactFact label="Resultado" value={item.latestHistory ? item.result : 'Pendiente de medición'} />
+              <CompactFact label="Cumplimiento" value={item.latestHistory ? formatPercentValue(item.progress) : 'Pendiente'} />
+              <div className="rounded-xl bg-slate-50 px-3 py-2"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Estado</p><div className="mt-1"><StatusBadge status={item.status || 'Pendiente'} /></div></div>
+            </div>
+          </div>)}
+        </div>
+      </section>
+    </div>
+  }
+
+  return <div className="space-y-5">
+    {groupedObjectives.length ? <div className="card overflow-hidden">
+      <div className="border-b border-slate-100 p-5">
+        <h3 className="section-title">Objetivos SMART asignados</h3>
+        <p className="section-kicker mt-1">Selecciona un objetivo para ver sus KR / Indicadores y registrar seguimiento.</p>
+      </div>
+      <div className="thin-scrollbar overflow-x-auto">
+        <table className="w-full min-w-[980px] text-left">
+          <thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400">
+            <tr>
+              <th className="px-5 py-3">Objetivo SMART</th>
+              <th className="px-5 py-3">KR / Indicadores</th>
+              <th className="px-5 py-3">Pendientes</th>
+              <th className="px-5 py-3">Vencidos</th>
+              <th className="px-5 py-3">Reportados</th>
+              <th className="px-5 py-3">Cumplimiento general</th>
+              <th className="px-5 py-3 text-right"> </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {groupedObjectives.map(objective => {
+              const summary = buildObjectiveSummary(objective)
+              return <tr key={objective.id} onClick={() => setSelectedObjectiveId(objective.id)} className="cursor-pointer transition-colors hover:bg-slate-50/70">
+                <td className="px-5 py-4">
+                  <p className="text-sm font-bold text-slate-800">{objective.title}</p>
+                </td>
+                <td className="px-5 py-4 text-xs font-semibold text-slate-500">{summary.total}</td>
+                <td className="px-5 py-4 text-xs font-semibold text-slate-500">{summary.pending}</td>
+                <td className="px-5 py-4 text-xs font-semibold text-slate-500">{summary.overdue}</td>
+                <td className="px-5 py-4 text-xs font-semibold text-slate-500">{summary.reported}</td>
+                <td className="px-5 py-4 text-xs font-semibold text-slate-500">{summary.compliance !== null ? formatPercentValue(summary.compliance) : 'Sin dato'}</td>
+                <td className="px-5 py-4 text-right text-slate-300"><ChevronRight size={16} /></td>
+              </tr>
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div> : <div className="card-pad text-center"><p className="text-sm font-medium text-slate-400">No tienes Objetivos SMART disponibles para seguimiento.</p></div>}
+  </div>
 }
 
 function formatFriendlyFormula(formula, variables = []) {
@@ -1306,6 +1531,49 @@ function escapeRegExp(value) {
 
 function formatPercentValue(value) {
   return value === null || value === undefined ? 'Sin dato' : `${normalizePercent(value)}%`
+}
+
+function mapFollowupWorkflowStatus(status) {
+  if (status === 'COMPLETED') return 'Registrado'
+  if (status === 'OVERDUE') return 'Vencido'
+  if (status === 'IN_PROGRESS') return 'En seguimiento'
+  return 'Pendiente'
+}
+
+function isEditableFollowupStatus(status) {
+  return status === 'PENDING' || status === 'IN_PROGRESS' || status === 'OVERDUE'
+}
+
+function resolveFollowupStateLabel(followup) {
+  if (!followup) return 'Pendiente'
+  return mapFollowupWorkflowStatus(followup.status)
+}
+
+function getFollowupEvidenceList(followup, historyRow = null) {
+  if (Array.isArray(followup?.evidences) && followup.evidences.length) return followup.evidences
+  if (historyRow?.evidence) return [historyRow.evidence]
+  return []
+}
+
+function formatEvidenceTypeLabel(evidence) {
+  const rawType = evidence?.mime_type || evidence?.type || ''
+  const fileName = evidence?.file_name || evidence?.name || ''
+  const extension = fileName.includes('.') ? fileName.split('.').pop()?.toLowerCase() : ''
+
+  if (rawType.includes('pdf') || extension === 'pdf') return 'PDF'
+  if (rawType.includes('sheet') || rawType.includes('excel') || extension === 'xls' || extension === 'xlsx') return 'Excel'
+  if (rawType.includes('png') || extension === 'png') return 'PNG'
+  if (rawType.includes('jpeg') || rawType.includes('jpg') || extension === 'jpg' || extension === 'jpeg') return 'JPG'
+  if (rawType.includes('image')) return 'Imagen'
+  return extension ? extension.toUpperCase() : 'Archivo'
+}
+
+function formatEvidenceSize(fileSize) {
+  if (!fileSize || Number(fileSize) <= 0) return null
+  const size = Number(fileSize)
+  if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`
+  if (size >= 1024) return `${Math.round(size / 1024)} KB`
+  return `${size} B`
 }
 
 function mapResultStatus(status) {
@@ -1576,7 +1844,7 @@ function IndicatorKrStep({ indicator, keyResults, onChange }) {
 }
 
 function IndicatorMeasurementStep({ indicator, variables, catalogs, onIndicatorChange, onVariableChange, onAdd, onRemove }) {
-  return <div className="space-y-6"><section><ChartHeader title="Indicador OKR / fórmula" subtitle="Define el indicador, variables, fórmula y meta" /><div className="grid gap-5 md:grid-cols-2"><label className="md:col-span-2"><span className="label">Indicador OKR *</span><input className="field" value={indicator.name} onChange={event => onIndicatorChange('name', event.target.value)} placeholder="Cumplimiento del presupuesto de ventas" /></label><label><span className="label">Meta</span><input type="number" step="any" className="field" value={indicator.target_value} onChange={event => onIndicatorChange('target_value', event.target.value)} /></label><WizardSelect label="Unidad de medida" value={indicator.measurement_unit} options={catalogs.measurementUnits} onChange={value => onIndicatorChange('measurement_unit', value)} numeric={false} /><WizardSelect label="Periodicidad de seguimiento *" value={indicator.periodicity_id} options={catalogs.periodicities} onChange={value => onIndicatorChange('periodicity_id', value)} /><WizardSelect label="Dirección de cumplimiento" value={indicator.target_direction} options={catalogs.targetDirections} onChange={value => onIndicatorChange('target_direction', value)} numeric={false} /></div></section><IndicatorVariablesStep variables={variables} catalogs={catalogs} onVariableChange={onVariableChange} onAdd={onAdd} onRemove={onRemove} /><IndicatorFormulaStep indicator={indicator} variables={variables} onIndicatorChange={onIndicatorChange} /></div>
+  return <div className="space-y-6"><section><ChartHeader title="Indicador OKR / fórmula" subtitle="Define el indicador, variables, fórmula, meta y regla de evaluación" /><div className="grid gap-5 md:grid-cols-2"><label className="md:col-span-2"><span className="label">Indicador OKR *</span><input className="field" value={indicator.name} onChange={event => onIndicatorChange('name', event.target.value)} placeholder="Cumplimiento del presupuesto de ventas" /></label><label><span className="label">Meta</span><input type="number" step="any" className="field" value={indicator.target_value} onChange={event => onIndicatorChange('target_value', event.target.value)} /></label><WizardSelect label="Unidad de medida" value={indicator.measurement_unit} options={catalogs.measurementUnits} onChange={value => onIndicatorChange('measurement_unit', value)} numeric={false} /><WizardSelect label="Periodicidad de seguimiento *" value={indicator.periodicity_id} options={catalogs.periodicities} onChange={value => onIndicatorChange('periodicity_id', value)} /><WizardSelect label="Regla de evaluación" value={indicator.target_direction} options={catalogs.targetDirections} onChange={value => onIndicatorChange('target_direction', value)} numeric={false} /></div></section><IndicatorVariablesStep variables={variables} catalogs={catalogs} onVariableChange={onVariableChange} onAdd={onAdd} onRemove={onRemove} /><IndicatorFormulaStep indicator={indicator} variables={variables} onIndicatorChange={onIndicatorChange} /></div>
 }
 
 function IndicatorStrategicPlanStep({ indicator, onChange }) {
@@ -1602,7 +1870,7 @@ function IndicatorFormulaStep({ indicator, variables, onIndicatorChange }) {
 }
 
 function IndicatorTargetStep({ indicator, catalogs, onChange }) {
-  return <><ChartHeader title="Meta y Seguimiento" subtitle="Parametriza periodicidad, tipo, meta y vigencia" /><div className="grid gap-5 md:grid-cols-2"><WizardSelect label="Periodicidad *" value={indicator.periodicity_id} options={catalogs.periodicities} onChange={value => onChange('periodicity_id', value)} /><WizardSelect label="Tipo de indicador *" value={indicator.indicator_type_id} options={catalogs.indicatorTypes} onChange={value => onChange('indicator_type_id', value)} /><label><span className="label">Meta</span><input type="number" step="any" className="field" value={indicator.target_value} onChange={event => onChange('target_value', event.target.value)} /></label><WizardSelect label="Dirección de cumplimiento" value={indicator.target_direction} options={catalogs.targetDirections} onChange={value => onChange('target_direction', value)} numeric={false} /><label><span className="label">Fecha inicio</span><input type="date" className="field" value={indicator.start_date} onChange={event => onChange('start_date', event.target.value)} /></label><label><span className="label">Fecha fin</span><input type="date" className="field" value={indicator.end_date} onChange={event => onChange('end_date', event.target.value)} /></label><WizardSelect label="Unidad de medida" value={indicator.measurement_unit} options={catalogs.measurementUnits} onChange={value => onChange('measurement_unit', value)} numeric={false} /></div></>
+  return <><ChartHeader title="Meta y Seguimiento" subtitle="Parametriza periodicidad, tipo, meta, regla de evaluación y vigencia" /><div className="grid gap-5 md:grid-cols-2"><WizardSelect label="Periodicidad *" value={indicator.periodicity_id} options={catalogs.periodicities} onChange={value => onChange('periodicity_id', value)} /><WizardSelect label="Tipo de indicador *" value={indicator.indicator_type_id} options={catalogs.indicatorTypes} onChange={value => onChange('indicator_type_id', value)} /><label><span className="label">Meta</span><input type="number" step="any" className="field" value={indicator.target_value} onChange={event => onChange('target_value', event.target.value)} /></label><WizardSelect label="Regla de evaluación" value={indicator.target_direction} options={catalogs.targetDirections} onChange={value => onChange('target_direction', value)} numeric={false} /><label><span className="label">Fecha inicio</span><input type="date" className="field" value={indicator.start_date} onChange={event => onChange('start_date', event.target.value)} /></label><label><span className="label">Fecha fin</span><input type="date" className="field" value={indicator.end_date} onChange={event => onChange('end_date', event.target.value)} /></label><WizardSelect label="Unidad de medida" value={indicator.measurement_unit} options={catalogs.measurementUnits} onChange={value => onChange('measurement_unit', value)} numeric={false} /></div></>
 }
 
 function IndicatorConfirmation({ indicator, variables, catalogs, keyResults, created }) {
@@ -1782,7 +2050,7 @@ function toIndicatorPayload(indicator, variables = []) {
     periodicity_id: indicator.periodicity_id,
     allow_multiple_submissions: indicator.allow_multiple_submissions,
     formula_expression: normalizeFormulaExpression(indicator.formula_expression, variables),
-    target_direction: indicator.target_direction === 'EQUAL_TO_TARGET' ? null : indicator.target_direction,
+    target_direction: indicator.target_direction,
     description: indicator.description?.trim() || `Unidad de medida: ${indicator.measurement_unit || 'Sin dato'}`,
     target_value: indicator.target_value === '' ? null : Number(indicator.target_value),
     start_date: indicator.start_date || null,
@@ -1901,17 +2169,17 @@ function Tracking({ profile }) {
   if (trackingFollowup) {
     const indicator = state.indicators.find(item => sameName(item.name, trackingFollowup.indicator_name))
     const variables = state.variables.filter(item => item.indicator_id === indicator?.id)
-    return <OperationalTrackingRegister followup={trackingFollowup} indicator={indicator} variables={variables} onCancel={() => setTrackingFollowup(null)} onSave={(values, options) => saveFollowup(trackingFollowup, values, options)} />
+    return <OperationalTrackingRegister followup={trackingFollowup} indicator={indicator} variables={variables} history={state.histories[indicator?.id] || []} catalogs={state.catalogs} onCancel={() => setTrackingFollowup(null)} onSave={(activeFollowup, values, options) => saveFollowup(activeFollowup, values, options)} />
   }
 
   return <>
-    <PageIntro eyebrow="Gestión de avances" title="Seguimiento de indicadores" />
+    <PageIntro eyebrow="Gestión de avances" title="Seguimiento de indicadores" description="Consulta tus Objetivos SMART y registra el seguimiento de cada KR / Indicador pendiente." />
     {state.loading && <DashboardLoading />}
     {!state.loading && state.error && <DashboardError message={state.error} />}
     {!state.loading && !state.error && state.success && <div className="mb-5 rounded-xl border border-green-100 bg-green-50 px-4 py-3 text-sm font-semibold text-green-700">{state.success}</div>}
     {!state.loading && !state.error && <>
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4"><MetricCard label="Indicadores" value={leaderTrackingRows.length} icon={Target} tone="navy" /><MetricCard label="Reportados" value={reported} icon={CheckCircle2} tone="green" /><MetricCard label="Vencidos" value={overdue} icon={ShieldAlert} tone="amber" /><MetricCard label="Pendientes" value={pendingCount} icon={Clock3} tone="blue" /></div>
-      <TrackingTable rows={leaderTrackingRows} role="LEADER" onRegister={setTrackingFollowup} />
+      <div className="mb-4 grid grid-cols-4 gap-2"><MetricCard compact label="Indicadores" value={leaderTrackingRows.length} icon={Target} tone="navy" /><MetricCard compact label="Reportados" value={reported} icon={CheckCircle2} tone="green" /><MetricCard compact label="Vencidos" value={overdue} icon={ShieldAlert} tone="amber" /><MetricCard compact label="Pendientes" value={pendingCount} icon={Clock3} tone="blue" /></div>
+      <LeaderTrackingByObjective rows={leaderTrackingRows} onRegister={setTrackingFollowup} />
     </>}
   </>
 }
@@ -1941,16 +2209,159 @@ function matchesTrackingFilter(followup, filter) {
   return false
 }
 
-function OperationalTrackingRegister({ followup, indicator, variables, onCancel, onSave }) {
+function OperationalTrackingRegister({ followup, indicator, variables, history = [], catalogs = null, onCancel, onSave }) {
   const [values, setValues] = useState({})
   const [comments, setComments] = useState('')
   const [evidence, setEvidence] = useState(null)
+  const [isDraggingEvidence, setIsDraggingEvidence] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const fields = variables.length ? variables : [{ code: 'valor', name: 'Valor reportado', is_required: true }]
+  const [detailsLoading, setDetailsLoading] = useState(Boolean(indicator?.key_result_id))
+  const [detailsError, setDetailsError] = useState('')
+  const [smartKeyResult, setSmartKeyResult] = useState(null)
+  const [selectedFollowupId, setSelectedFollowupId] = useState(String(followup.followup_id))
+
+  useEffect(() => {
+    let active = true
+
+    async function loadSmartDetail() {
+      if (!indicator?.key_result_id) {
+        setSmartKeyResult(null)
+        setDetailsLoading(false)
+        setDetailsError('')
+        return
+      }
+
+      setDetailsLoading(true)
+      setDetailsError('')
+      try {
+        const response = await getSmartKeyResult(indicator.key_result_id)
+        if (!active) return
+        setSmartKeyResult(response)
+      } catch (requestError) {
+        if (!active) return
+        setSmartKeyResult(null)
+        setDetailsError(requestError.message || 'No fue posible cargar los periodos del indicador.')
+      } finally {
+        if (active) setDetailsLoading(false)
+      }
+    }
+
+    loadSmartDetail()
+    return () => { active = false }
+  }, [indicator?.key_result_id])
+
+  useEffect(() => {
+    setSelectedFollowupId(String(followup.followup_id))
+    setValues({})
+    setComments('')
+    setEvidence(null)
+    setIsDraggingEvidence(false)
+    setError('')
+  }, [followup.followup_id])
+
+  const smartMeasurement = smartKeyResult?.measurement || null
+  const periodicityName = smartMeasurement
+    ? (catalogs?.periodicities?.find(item => String(item.id) === String(smartMeasurement.periodicity_id))?.name || indicator?.periodicity || 'Sin dato')
+    : (indicator?.periodicity || 'Sin dato')
+  const availableFollowups = smartMeasurement?.followups?.length
+    ? smartMeasurement.followups
+    : [{
+      followup_id: followup.followup_id,
+      period_name: followup.period_name,
+      due_date: followup.due_date,
+      period_target_value: followup.period_target_value,
+      status: Number(followup.days_overdue || 0) > 0 ? 'OVERDUE' : 'PENDING',
+      latest_submission_id: null,
+      submitted_at: null,
+      result: null,
+      compliance: null,
+      is_overachieved: false,
+      result_status: null,
+      evidences: [],
+    }]
+  const selectedFollowup = availableFollowups.find(item => String(item.followup_id) === String(selectedFollowupId)) || availableFollowups[0]
+  const selectedHistoryRow = history.find(item => String(item.followup_id) === String(selectedFollowup?.followup_id)) || null
+  const selectedStateLabel = resolveFollowupStateLabel(selectedFollowup)
+  const editablePeriod = isEditableFollowupStatus(selectedFollowup?.status)
+  const resultStatus = selectedFollowup?.result_status ? mapResultStatus(selectedFollowup.result_status) : selectedStateLabel
+  const selectedTargetValue = selectedFollowup?.target_value_used ?? selectedFollowup?.period_target_value ?? smartMeasurement?.target_value ?? indicator?.target_value
+  const selectedResultValue = selectedFollowup?.result ?? selectedHistoryRow?.result ?? null
+  const selectedComplianceValue = selectedFollowup?.compliance ?? selectedHistoryRow?.compliance ?? null
+  const periodEvidences = getFollowupEvidenceList(selectedFollowup, selectedHistoryRow)
+  const visibleEvidences = [
+    ...periodEvidences.map(item => ({ ...item, _source: 'saved' })),
+    ...(evidence ? [{
+      id: `draft-${evidence.name}-${evidence.size || 0}`,
+      file_name: evidence.name,
+      mime_type: evidence.type || null,
+      file_size: evidence.size || null,
+      _source: 'draft',
+    }] : []),
+  ]
+  const fields = smartMeasurement?.variables?.length ? smartMeasurement.variables : (variables.length ? variables : [{ code: 'valor', name: 'Valor reportado', is_required: true }])
+  const timelineFollowups = [...availableFollowups].sort((left, right) => new Date(left.period_start || 0) - new Date(right.period_start || 0))
+  const hasDraftChanges = Boolean(
+    Object.values(values).some(value => value !== '' && value !== null && value !== undefined)
+    || comments.trim()
+    || evidence
+  )
+
+  function resetDraft() {
+    setValues({})
+    setComments('')
+    setEvidence(null)
+    setIsDraggingEvidence(false)
+    setError('')
+  }
+
+  function selectEvidenceFile(file) {
+    if (!file) return
+    setEvidence(file)
+  }
+
+  function handleEvidenceInputChange(event) {
+    selectEvidenceFile(event.target.files?.[0] || null)
+  }
+
+  function clearDraftEvidence() {
+    setEvidence(null)
+  }
+
+  function handleEvidenceDragOver(event) {
+    if (!editablePeriod) return
+    event.preventDefault()
+    setIsDraggingEvidence(true)
+  }
+
+  function handleEvidenceDragLeave(event) {
+    if (!editablePeriod) return
+    if (event.currentTarget.contains(event.relatedTarget)) return
+    setIsDraggingEvidence(false)
+  }
+
+  function handleEvidenceDrop(event) {
+    if (!editablePeriod) return
+    event.preventDefault()
+    setIsDraggingEvidence(false)
+    selectEvidenceFile(event.dataTransfer?.files?.[0] || null)
+  }
+
+  function changePeriod(nextFollowupId) {
+    if (!nextFollowupId || String(nextFollowupId) === String(selectedFollowup?.followup_id)) return
+    if (hasDraftChanges && !window.confirm('Tienes cambios sin guardar. ¿Deseas cambiar de período y descartarlos?')) return
+    setSelectedFollowupId(String(nextFollowupId))
+    resetDraft()
+  }
+
+  function handleCancel() {
+    if (hasDraftChanges && !window.confirm('Tienes cambios sin guardar. ¿Deseas salir del registro?')) return
+    onCancel()
+  }
 
   async function submit(event) {
     event.preventDefault()
+    if (!editablePeriod) return
     const missing = fields.find(variable => variable.is_required && !values[variable.code])
     if (missing) {
       setError(`El campo ${missing.name} es obligatorio.`)
@@ -1960,7 +2371,7 @@ function OperationalTrackingRegister({ followup, indicator, variables, onCancel,
     setSaving(true)
     setError('')
     try {
-      await onSave(values, {
+      await onSave(selectedFollowup, values, {
         comments,
         evidence: evidence ? { file_name: evidence.name, mime_type: evidence.type || null, file_size: evidence.size || null } : null,
       })
@@ -1972,15 +2383,235 @@ function OperationalTrackingRegister({ followup, indicator, variables, onCancel,
   }
 
   return <>
-    <button onClick={onCancel} className="mb-5 inline-flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-gen"><ArrowLeft size={15} /> Seguimiento / Registrar avance</button>
-    <PageIntro eyebrow="Registrar seguimiento" title={followup.indicator_name} description={`Periodo: ${followup.period_name} · Responsable: ${followup.leader_name}`} />
-    <form onSubmit={submit} className="mx-auto max-w-6xl space-y-5">
-      <section className="card-pad"><ChartHeader title="Información del indicador" subtitle="Contexto del seguimiento" /><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Summary label="Responsable" value={followup.leader_name} /><Summary label="Periodo" value={followup.period_name} /><Summary label="Periodicidad" value={indicator?.periodicity_id ? `#${indicator.periodicity_id}` : 'Sin dato'} /><Summary label="Vence" value={formatDashboardDate(followup.due_date)} /></div></section>
-      <section className="card-pad"><ChartHeader title="Variables del periodo" subtitle="Datos que soportan el resultado registrado" /><div className="grid gap-4 md:grid-cols-2">{fields.map(variable => <label key={variable.code}><span className="label">{variable.name}</span><input type="number" min="0" value={values[variable.code] || ''} onChange={event => setValues(current => ({ ...current, [variable.code]: event.target.value }))} className="field" placeholder={variable.default_value || '0'} /></label>)}</div>{indicator?.formula_expression && <details className="mt-4 rounded-xl border border-slate-100 bg-slate-50 px-4 py-3 text-xs text-slate-500"><summary className="cursor-pointer font-bold text-slate-500">Ver fórmula</summary><p className="mt-2 font-mono text-slate-600">{indicator.formula_expression}</p></details>}</section>
-      <section className="card-pad"><ChartHeader title="Evidencias" subtitle="Soportes del seguimiento" /><label className="flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-gen/35 bg-gen/5 p-5 text-center transition hover:border-gen hover:bg-gen/10"><Upload className="mb-3 text-gen" size={24} /><span className="text-sm font-bold text-slate-700">{evidence?.name || 'Adjuntar evidencia'}</span><span className="mt-1 text-xs text-slate-400">PDF, Excel, PNG o JPG</span><input type="file" accept=".pdf,.xls,.xlsx,image/*" className="hidden" onChange={event => setEvidence(event.target.files?.[0] || null)} /></label></section>
-      <section className="card-pad"><ChartHeader title="Comentarios" subtitle="Observaciones del periodo" /><textarea value={comments} onChange={event => setComments(event.target.value)} className="field min-h-32 resize-none" placeholder="Describe avances, desviaciones, decisiones o compromisos..." /></section>
+    <div className="mb-4 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+      <button onClick={handleCancel} className="inline-flex items-center gap-2 text-slate-400 transition hover:text-gen"><ArrowLeft size={14} /> Seguimiento</button>
+      <ChevronRight size={13} className="text-slate-300" />
+      <span className="text-slate-500">Registrar avance</span>
+    </div>
+    <form onSubmit={submit} className="mx-auto max-w-[1260px] space-y-4">
+      <section className="mb-1">
+        <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-gen">Registrar seguimiento</p>
+        <h2 className="mt-1 text-[28px] font-black tracking-tight text-slate-900">{indicator?.keyResult || followup.indicator_name}</h2>
+        {indicator?.name && indicator?.name !== indicator?.keyResult && <p className="mt-1 text-sm font-semibold text-slate-500">{indicator.name}</p>}
+        <p className="mt-2 text-sm font-medium text-slate-500">
+          {indicator?.area || 'Sin área'} <span className="text-slate-300">•</span> Responsable: {followup.leader_name} <span className="text-slate-300">•</span> Período: {selectedFollowup?.period_name}
+        </p>
+      </section>
+
+      <section className="card overflow-hidden">
+        <div className="border-b border-slate-100 px-4 py-3 sm:px-5">
+          <div>
+            <h3 className="section-title">Detalle del seguimiento</h3>
+            <p className="section-kicker mt-1">Vista compacta del período, meta, estado y vencimiento.</p>
+          </div>
+        </div>
+        <div className="grid gap-3 px-4 py-4 sm:grid-cols-2 lg:grid-cols-6 lg:px-5">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Responsable</p>
+            <p className="mt-1 text-sm font-bold text-slate-700">{followup.leader_name}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 sm:col-span-2 lg:col-span-2">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Período</p>
+            <div className="mt-1 flex items-center gap-2">
+              <select value={String(selectedFollowup?.followup_id || '')} onChange={event => changePeriod(event.target.value)} className="field !min-h-0 !rounded-xl !border-slate-200 !bg-white !py-2 !text-sm !font-semibold">
+                {availableFollowups.map(item => <option key={item.followup_id} value={item.followup_id}>{item.period_name} - {resolveFollowupStateLabel(item)}</option>)}
+              </select>
+              <StatusBadge status={selectedStateLabel} />
+            </div>
+            {detailsLoading && <p className="mt-1 text-[11px] font-medium text-slate-400">Cargando períodos...</p>}
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Meta</p>
+            <p className="mt-1 text-sm font-bold text-slate-700">{formatTargetValue(selectedTargetValue, smartMeasurement?.value_type || indicator?.value_type || 'NUMBER', smartMeasurement?.value_type_label || indicator?.value_type_label)}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Periodicidad</p>
+            <p className="mt-1 text-sm font-bold text-slate-700">{periodicityName}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Fecha límite</p>
+            <p className="mt-1 text-sm font-bold text-slate-700">{formatDashboardDate(selectedFollowup?.due_date)}</p>
+          </div>
+        </div>
+      </section>
+
+      <div className="space-y-4">
+        <section className="card overflow-hidden">
+          <div className="border-b border-slate-100 px-4 py-3 sm:px-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h3 className="section-title">Variables del período</h3>
+                <p className="section-kicker mt-1">Espacio de trabajo compacto para capturar los valores de la fórmula.</p>
+              </div>
+              {!editablePeriod && <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-bold text-slate-500">Solo consulta</span>}
+            </div>
+          </div>
+          <div className="px-4 py-4 sm:px-5">
+            <div className="grid gap-3 md:grid-cols-2">
+              {fields.map(variable => <label key={variable.code} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <span className="text-[11px] font-bold text-slate-700">{variable.name}</span>
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">{variable.code}</span>
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  value={values[variable.code] || ''}
+                  onChange={event => setValues(current => ({ ...current, [variable.code]: event.target.value }))}
+                  disabled={!editablePeriod}
+                  className="field !min-h-0 !rounded-xl !border-slate-200 !bg-slate-50 !px-3 !py-2.5 !text-sm disabled:cursor-not-allowed disabled:opacity-70"
+                  placeholder={variable.default_value || '0'}
+                />
+              </label>)}
+            </div>
+            {(smartMeasurement?.formula_expression || indicator?.formula_expression) && <details className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+              <summary className="cursor-pointer font-bold text-slate-600">Ver fórmula</summary>
+              <p className="mt-2 whitespace-pre-line break-words font-mono text-[12px] text-slate-700">{formatFriendlyFormula(smartMeasurement?.formula_expression || indicator?.formula_expression, fields)}</p>
+            </details>}
+          </div>
+        </section>
+
+        <section className="card overflow-hidden">
+          <div className="border-b border-slate-100 px-4 py-3 sm:px-5">
+            <h3 className="section-title">Vista previa del resultado</h3>
+            <p className="section-kicker mt-1">Resumen inmediato del período seleccionado antes de guardar.</p>
+          </div>
+          <div className="px-4 py-4 sm:px-5">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Resultado</p>
+                <p className="mt-1 text-sm font-bold text-slate-800">{selectedResultValue !== null && selectedResultValue !== undefined ? formatValueByType(selectedResultValue, smartMeasurement?.value_type || indicator?.value_type || 'NUMBER', smartMeasurement?.value_type_label || indicator?.value_type_label) : 'Pendiente de registro'}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Meta</p>
+                <p className="mt-1 text-sm font-bold text-slate-800">{formatTargetValue(selectedTargetValue, smartMeasurement?.value_type || indicator?.value_type || 'NUMBER', smartMeasurement?.value_type_label || indicator?.value_type_label)}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cumplimiento</p>
+                <p className="mt-1 text-sm font-bold text-slate-800">{formatPercentValue(selectedComplianceValue)}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Estado</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <StatusBadge status={resultStatus} />
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Sobrecumplimiento</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-bold text-slate-700">{selectedFollowup?.is_overachieved ? 'Sí' : 'No'}</p>
+                  {selectedFollowup?.is_overachieved && <OverachievementBadge compact />}
+                </div>
+              </div>
+            </div>
+          </div>
+          {!editablePeriod && <div className="border-t border-slate-100 bg-slate-50 px-4 py-3 text-xs font-medium text-slate-500 sm:px-5">Este período ya fue registrado. Puedes navegar, revisar resultado y evidencias, pero no editarlo nuevamente desde esta vista.</div>}
+        </section>
+
+        <section className="card overflow-hidden">
+          <div className="border-b border-slate-100 px-4 py-3 sm:px-5">
+            <h3 className="section-title">Comentarios y evidencias</h3>
+            <p className="section-kicker mt-1">Documenta observaciones del período y adjunta sus soportes en un mismo bloque.</p>
+          </div>
+          <div className="px-4 py-4 sm:px-5">
+            <div>
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Comentarios</p>
+              <textarea value={comments} onChange={event => setComments(event.target.value)} disabled={!editablePeriod} className="field min-h-[112px] resize-none !rounded-xl !border-slate-200 !bg-slate-50 !py-3 disabled:cursor-not-allowed disabled:opacity-70" placeholder="Describe avances, desviaciones, decisiones o compromisos..." />
+            </div>
+            <div className="mt-4 border-t border-slate-100 pt-4">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Evidencias</p>
+            </div>
+            <label
+              onDragOver={handleEvidenceDragOver}
+              onDragLeave={handleEvidenceDragLeave}
+              onDrop={handleEvidenceDrop}
+              className={`block rounded-2xl border px-4 py-4 transition ${editablePeriod ? (isDraggingEvidence ? 'border-gen bg-gen/10 shadow-[0_0_0_3px_rgba(129,142,83,0.12)]' : 'cursor-pointer border-slate-200 bg-slate-50 hover:border-gen/40 hover:bg-gen/5') : 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400'}`}
+            >
+              <div className="flex flex-col items-center gap-2 text-center">
+                <span className={`grid h-10 w-10 place-items-center rounded-2xl ${editablePeriod ? 'bg-white text-gen' : 'bg-white text-slate-300'}`}><Upload size={18} /></span>
+                <div>
+                  <p className="text-sm font-bold text-slate-700">{isDraggingEvidence ? 'Suelta tu archivo aquí' : 'Arrastra tus archivos aquí'}</p>
+                  <p className="mt-1 text-[11px] text-slate-400">o selecciona un archivo desde tu equipo</p>
+                </div>
+                <span className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">Seleccionar archivos</span>
+                <p className="text-[11px] text-slate-400">PDF • Excel • PNG • JPG</p>
+              </div>
+              <input type="file" accept=".pdf,.xls,.xlsx,image/*" disabled={!editablePeriod} className="hidden" onChange={handleEvidenceInputChange} />
+            </label>
+            {visibleEvidences.length > 0 && <div className="mt-3 divide-y divide-slate-100">
+              {visibleEvidences.map(item => <div key={`${item._source}-${item.id || item.file_name}`} className="flex items-start gap-3 py-2.5">
+                <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-50 text-slate-500">
+                  <FileText size={14} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold text-slate-700">{item.file_name || 'Evidencia adjunta'}</p>
+                  <p className="mt-0.5 text-[11px] font-medium text-slate-400">
+                    {formatEvidenceTypeLabel(item)}
+                    {formatEvidenceSize(item.file_size) ? ` · ${formatEvidenceSize(item.file_size)}` : ''}
+                    {item._source === 'draft' ? ' · Nuevo' : ''}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2 pt-0.5">
+                  {item.file_path && <a href={item.file_path} target="_blank" rel="noreferrer" className="text-[11px] font-bold text-slate-500 transition hover:text-gen">Ver</a>}
+                  {item.file_path && <a href={item.file_path} download className="text-[11px] font-bold text-slate-500 transition hover:text-gen">Descargar</a>}
+                  {item._source === 'draft' && editablePeriod && <button type="button" onClick={clearDraftEvidence} className="text-[11px] font-bold text-slate-500 transition hover:text-red-600">Eliminar</button>}
+                </div>
+              </div>)}
+            </div>}
+          </div>
+        </section>
+
+        <section className="card overflow-hidden">
+          <div className="border-b border-slate-100 px-4 py-3 sm:px-5">
+            <h3 className="section-title">Historial</h3>
+            <p className="section-kicker mt-1">Cambia de período desde aquí o usa el selector superior.</p>
+          </div>
+          <div className="thin-scrollbar overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left">
+              <thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th className="px-4 py-3 sm:px-5">Período</th>
+                  <th className="px-4 py-3">Fecha límite</th>
+                  <th className="px-4 py-3">Cumplimiento</th>
+                  <th className="px-4 py-3">Estado</th>
+                  <th className="px-4 py-3 text-right sm:px-5">Vista</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {timelineFollowups.map(item => {
+                  const active = String(item.followup_id) === String(selectedFollowup?.followup_id)
+                  return <tr key={item.followup_id} onClick={() => changePeriod(item.followup_id)} className={`cursor-pointer transition ${active ? 'bg-gen/5' : 'hover:bg-slate-50'}`}>
+                    <td className="px-4 py-3 sm:px-5">
+                      <p className="text-sm font-bold text-slate-700">{item.period_name}</p>
+                    </td>
+                    <td className="px-4 py-3 text-xs font-semibold text-slate-500">
+                      {formatDashboardDate(item.due_date)}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-bold text-slate-600">
+                      {item.compliance !== null && item.compliance !== undefined ? formatPercentValue(item.compliance) : 'Pendiente'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={resolveFollowupStateLabel(item)} />
+                    </td>
+                    <td className="px-4 py-3 text-right sm:px-5">
+                      <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${active ? 'bg-gen text-white' : 'bg-slate-100 text-slate-500'}`}>
+                        {active ? 'Activo' : 'Ver'}
+                      </span>
+                    </td>
+                  </tr>
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      {detailsError && <div className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-700">{detailsError}</div>}
       {error && <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</div>}
-      <div className="flex flex-col-reverse gap-2 border-t border-slate-200 bg-white px-1 py-3 sm:flex-row sm:justify-end"><button type="button" onClick={onCancel} className="btn-ghost !px-4 !py-2.5">Cancelar</button><button type="submit" disabled={saving} className="btn-primary !px-4 !py-2.5 disabled:cursor-not-allowed disabled:opacity-50"><Check size={16} /> {saving ? 'Guardando...' : 'Guardar Seguimiento'}</button></div>
+      <div className="flex flex-col-reverse gap-2 border-t border-slate-200 bg-white px-1 py-3 sm:flex-row sm:justify-end">
+        <button type="button" onClick={handleCancel} className="btn-ghost !px-4 !py-2.5">Cancelar</button>
+        <button type="submit" disabled={saving || !editablePeriod} className="btn-primary !px-4 !py-2.5 disabled:cursor-not-allowed disabled:opacity-50"><Check size={16} /> {saving ? 'Guardando...' : 'Guardar Seguimiento'}</button>
+      </div>
     </form>
   </>
 }
@@ -2062,7 +2693,7 @@ function Alerts({ profile, isLeader = false }) {
     })
   const shown = (filter === 'Todas' ? mapped : mapped.filter(item => item.alertType === filter)).filter(item => item.alertType)
 
-  return <><PageIntro eyebrow="Seguimiento" title="Cumplimiento" description="Indicadores clasificados por condición para priorizar la gestión." />{state.loading && <DashboardLoading />}{!state.loading && state.error && <DashboardError message={state.error} />}{!state.loading && !state.error && <><div className="mb-5 flex gap-2 overflow-x-auto pb-1">{filters.map(item => <button key={item} onClick={() => setFilter(item)} className={`whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition ${filter === item ? 'bg-gen text-white shadow-lg shadow-gen/20' : 'border border-slate-200 bg-white text-slate-500'}`}>{item}</button>)}</div><div className="card overflow-hidden"><div className="border-b border-slate-100 p-5"><h3 className="section-title">Indicadores por condición</h3><p className="section-kicker mt-1">Estado calculado desde indicadores, seguimientos e histórico real</p></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[1050px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-4">Indicador</th><th className="p-4">Responsable</th><th className="p-4">Estado seguimiento</th><th className="p-4">Cumplimiento</th><th className="p-4">Último seguimiento</th><th className="p-4">Fecha límite</th><th className="p-4">Acción</th></tr></thead><tbody className="divide-y divide-slate-100">{shown.length ? shown.map(item => <tr key={item.id} className="hover:bg-slate-50"><td className="p-4"><p className="text-sm font-bold text-slate-700">{item.name}</p><p className="text-[11px] text-slate-400">{item.alertType}</p></td><td className="p-4 text-xs font-semibold text-slate-500">{item.owner}</td><td className="p-4"><StatusBadge status={item.measurementStatus} /></td><td className="p-4"><div className="flex w-40 items-center gap-3"><Progress value={item.progress} slim color={item.progress < 75 ? 'bg-red-500' : item.progress < 90 ? 'bg-amber-500' : 'bg-gen'} /><span className="text-xs font-bold text-slate-700">{item.progress}%</span></div></td><td className="p-4 text-xs font-semibold text-slate-500">{item.lastUpdate}</td><td className="p-4 text-xs font-semibold text-slate-500">{formatDashboardDate(item.dueDate)}</td><td className="p-4"><button onClick={() => navigate(`/indicadores/${item.id}`)} className="rounded-lg bg-slate-100 px-3 py-2 text-[11px] font-bold text-slate-600 hover:bg-slate-200">Ver detalle</button></td></tr>) : <tr><td colSpan="7" className="p-8 text-center text-sm font-medium text-slate-400">No hay registros para el filtro seleccionado.</td></tr>}</tbody></table></div></div></>}
+  return <><PageIntro eyebrow="Seguimiento" title="Cumplimiento" description="Indicadores clasificados por condición para priorizar la gestión." />{state.loading && <DashboardLoading />}{!state.loading && state.error && <DashboardError message={state.error} />}{!state.loading && !state.error && <><div className="mb-5 flex gap-2 overflow-x-auto pb-1">{filters.map(item => <button key={item} onClick={() => setFilter(item)} className={`whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition ${filter === item ? 'bg-gen text-white shadow-lg shadow-gen/20' : 'border border-slate-200 bg-white text-slate-500'}`}>{item}</button>)}</div><div className="card overflow-hidden"><div className="border-b border-slate-100 p-5"><h3 className="section-title">Indicadores por condición</h3><p className="section-kicker mt-1">Estado calculado desde indicadores, seguimientos e histórico real</p></div><div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[1050px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr><th className="p-4">Indicador</th><th className="p-4">Responsable</th><th className="p-4">Estado seguimiento</th><th className="p-4">Cumplimiento</th><th className="p-4">Último seguimiento</th><th className="p-4">Fecha límite</th><th className="p-4">Acción</th></tr></thead><tbody className="divide-y divide-slate-100">{shown.length ? shown.map(item => <tr key={item.id} className="hover:bg-slate-50"><td className="p-4"><p className="text-sm font-bold text-slate-700">{item.name}</p><p className="text-[11px] text-slate-400">{item.alertType}</p></td><td className="p-4 text-xs font-semibold text-slate-500">{item.owner}</td><td className="p-4"><div className="flex items-center gap-2"><StatusBadge status={item.measurementStatus} />{item.isOverachieved && <OverachievementBadge compact />}</div></td><td className="p-4"><div className="flex w-40 items-center gap-3"><Progress value={item.progress} slim color={item.progress < 75 ? 'bg-red-500' : item.progress < 90 ? 'bg-amber-500' : 'bg-gen'} /><span className="text-xs font-bold text-slate-700">{item.progress}%</span></div></td><td className="p-4 text-xs font-semibold text-slate-500">{item.lastUpdate}</td><td className="p-4 text-xs font-semibold text-slate-500">{formatDashboardDate(item.dueDate)}</td><td className="p-4"><button onClick={() => navigate(`/indicadores/${item.id}`)} className="rounded-lg bg-slate-100 px-3 py-2 text-[11px] font-bold text-slate-600 hover:bg-slate-200">Ver detalle</button></td></tr>) : <tr><td colSpan="7" className="p-8 text-center text-sm font-medium text-slate-400">No hay registros para el filtro seleccionado.</td></tr>}</tbody></table></div></div></>}
   </>
 }
 function Reports({ profile }) {
@@ -2169,6 +2800,7 @@ function LeaderDashboard({ profile }) {
   const pending = leaderPendingFollowups.length
   const overdue = leaderPendingFollowups.filter(item => Number(item.days_overdue || 0) > 0).length
   const risk = leaderIndicators.filter(item => item.measurement && (item.measurementStatus === 'En riesgo' || item.progress < 80)).length
+  const overachieved = leaderIndicators.filter(item => item.isOverachieved).length
   const performanceData = evolutionData.map((point, index) => ({ ...point, value: Math.max(0, Math.min(100, compliance - (evolutionData.length - index - 1) * 3)) }))
   const firstName = selectedLeader?.split(' ')[0] || 'Líder'
 
@@ -2181,9 +2813,9 @@ function LeaderDashboard({ profile }) {
     </div>}
     <div className="card-pad mb-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
       <div><p className="label">Líder seleccionado</p><h3 className="text-xl font-bold text-slate-900">{selectedLeader || 'Sin líder disponible'}</h3><p className="mt-1 text-sm font-medium text-slate-400">{leader?.area || 'Sin área'}</p></div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4"><Summary label="Área" value={leader?.area || 'Sin área'} /><Summary label="Indicadores" value={leaderIndicators.length} /><Summary label="Cumplimiento" value={`${compliance}%`} /><Summary label="Vencidos" value={overdue} /></div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5"><Summary label="Área" value={leader?.area || 'Sin área'} /><Summary label="Indicadores" value={leaderIndicators.length} /><Summary label="Cumplimiento" value={`${compliance}%`} /><Summary label="Sobrecumplidos" value={overachieved} /><Summary label="Vencidos" value={overdue} /></div>
     </div>
-    <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4"><MetricCard label="Indicadores asignados" value={leaderIndicators.length} icon={Target} tone="navy" /><MetricCard label="Cumplimiento promedio" value={`${compliance}%`} icon={CircleGauge} tone="green" /><MetricCard label="Pendientes" value={pending} icon={Clock3} tone="amber" /><MetricCard label="En riesgo" value={risk} icon={ShieldAlert} tone="red" /></div>
+    <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5"><MetricCard label="Indicadores asignados" value={leaderIndicators.length} icon={Target} tone="navy" /><MetricCard label="Cumplimiento promedio" value={`${compliance}%`} icon={CircleGauge} tone="green" /><MetricCard label="Sobrecumplidos" value={overachieved} icon={Sparkles} tone="amber" /><MetricCard label="Pendientes" value={pending} icon={Clock3} tone="amber" /><MetricCard label="En riesgo" value={risk} icon={ShieldAlert} tone="red" /></div>
     <div className="card-pad mb-6"><ChartHeader title="Desempeño del líder" subtitle={`Evolución de cumplimiento - ${leader?.area || 'Sin área'}`} /><div className="h-[300px]"><ResponsiveContainer><AreaChart data={performanceData}><defs><linearGradient id="personal" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#818E53" stopOpacity={0.22}/><stop offset="95%" stopColor="#818E53" stopOpacity={0}/></linearGradient></defs><CartesianGrid vertical={false} stroke="#EEF0E8" /><XAxis dataKey="month" axisLine={false} tickLine={false} /><YAxis axisLine={false} tickLine={false} /><Tooltip /><Area dataKey="value" stroke="#818E53" strokeWidth={3} fill="url(#personal)" /></AreaChart></ResponsiveContainer></div></div>
     <IndicatorTable title={`Indicadores de ${leader?.area || 'Sin área'}`} items={leaderIndicators} />
     <LeaderRecentFollowups rows={leaderRecentFollowups} />
@@ -2376,7 +3008,9 @@ function AuditLogPage() {
 
 function Administration({ profile, initialModule = 'periods', title = 'Administración' }) {
   const canEdit = profile?.backendRole === 'QUALITY'
-  const visibleModuleKeys = profile?.backendRole === 'QUALITY' || profile?.backendRole === 'MANAGEMENT' ? ['areas', 'users', 'objectives'] : null
+  const visibleModuleKeys = profile?.backendRole === 'QUALITY'
+    ? initialModule === 'periodicities' ? ['periodicities'] : ['areas', 'users']
+    : profile?.backendRole === 'MANAGEMENT' ? ['areas', 'users', 'objectives'] : null
   const [activeModule, setActiveModule] = useState(initialModule)
   const [state, setState] = useState({ loading: true, error: '', success: '', data: null })
 
@@ -2431,13 +3065,13 @@ function Administration({ profile, initialModule = 'periods', title = 'Administr
   const module = modules.find(item => item.key === activeModule) || modules[0]
 
   return <>
-    <PageIntro eyebrow="Gobierno BSC" title={title} description="Gestiona parámetros generales, responsables y configuración operativa de la plataforma." />
-    <div className="mb-6 grid gap-5 md:grid-cols-3"><div className="card-pad"><Users className="mb-4 text-gen" size={22} /><h3 className="section-title">Usuarios y roles</h3><p className="mt-2 text-sm leading-6 text-slate-500">Administra líderes, áreas y permisos de consulta.</p></div><div className="card-pad"><Target className="mb-4 text-gen" size={22} /><h3 className="section-title">Catálogo estratégico</h3><p className="mt-2 text-sm leading-6 text-slate-500">Mantén objetivos e indicadores de consulta.</p></div><div className="card-pad"><Clock3 className="mb-4 text-gen" size={22} /><h3 className="section-title">Reglas de seguimiento</h3><p className="mt-2 text-sm leading-6 text-slate-500">Consulta vencimientos y parámetros operativos.</p></div></div>
+    <PageIntro eyebrow={profile?.backendRole === 'QUALITY' ? 'Configuración' : 'Gobierno BSC'} title={title} description={profile?.backendRole === 'QUALITY' ? 'Administra los parámetros generales utilizados por la plataforma de gestión estratégica.' : 'Gestiona parámetros generales, responsables y configuración operativa de la plataforma.'} />
+    {profile?.backendRole !== 'QUALITY' && <div className="mb-6 grid gap-5 md:grid-cols-2"><div className="card-pad"><Users className="mb-4 text-gen" size={22} /><h3 className="section-title">Usuarios y roles</h3><p className="mt-2 text-sm leading-6 text-slate-500">Administra líderes, áreas y permisos de consulta.</p></div><div className="card-pad"><Target className="mb-4 text-gen" size={22} /><h3 className="section-title">Catálogo estratégico</h3><p className="mt-2 text-sm leading-6 text-slate-500">Mantén objetivos e indicadores de consulta.</p></div></div>}
     <div className="mb-5 flex gap-2 overflow-x-auto pb-1">{modules.map(item => <button key={item.key} onClick={() => setActiveModule(item.key)} className={`whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition ${activeModule === item.key ? 'bg-gen text-white shadow-lg shadow-gen/20' : 'border border-slate-200 bg-white text-slate-500'}`}>{item.label}</button>)}</div>
     {state.loading && <DashboardLoading />}
     {!state.loading && state.error && <DashboardError message={state.error} />}
     {!state.loading && !state.error && state.success && <div className="mb-5 rounded-xl border border-green-100 bg-green-50 px-4 py-3 text-sm font-semibold text-green-700">{state.success}</div>}
-    {!state.loading && !state.error && module && <ConfigurationModule module={module} canEdit={canEdit} onCreate={handleCreate} onUpdate={handleUpdate} onDelete={handleDelete} />}
+    {!state.loading && !state.error && module && <ConfigurationModule module={module} data={state.data} canEdit={canEdit} onCreate={handleCreate} onUpdate={handleUpdate} onDelete={handleDelete} />}
   </>
 }
 
@@ -2454,7 +3088,7 @@ const configurationServices = {
   indicatorTypes: { create: createIndicatorType, update: updateIndicatorType, remove: deleteIndicatorType },
 }
 
-function ConfigurationModule({ module, canEdit, onCreate, onUpdate, onDelete }) {
+function ConfigurationModule({ module, data, canEdit, onCreate, onUpdate, onDelete }) {
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(module.initial)
   const [submitting, setSubmitting] = useState(false)
@@ -2503,19 +3137,27 @@ function ConfigurationModule({ module, canEdit, onCreate, onUpdate, onDelete }) 
     }
   }
 
-  return <div className="space-y-6">
-    {canEdit ? <form onSubmit={submit} className="card-pad">
-      <ChartHeader title={editing ? `Editar ${module.singleLabel}` : `Crear ${module.singleLabel}`} subtitle="Completa los campos requeridos para guardar." />
-      <div className="grid gap-4 md:grid-cols-2">{module.fields.map(field => <ConfigField key={field.name} field={field} value={form[field.name]} disabled={submitting} onChange={value => setForm(current => ({ ...current, [field.name]: value }))} />)}</div>
-      {formError && <div className="mt-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{formError}</div>}
-      <div className="mt-6 flex flex-col-reverse gap-2 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
-        {editing && <button type="button" onClick={cancelEdit} className="btn-ghost">Cancelar</button>}
-        <button type="submit" disabled={submitting} className="btn-primary disabled:cursor-not-allowed disabled:opacity-50">{submitting ? 'Guardando...' : editing ? 'Actualizar' : 'Crear'}</button>
+  return <div className="space-y-5">
+    <div className="grid items-start gap-5 xl:grid-cols-[360px_minmax(0,1fr)]">
+      {canEdit ? <form onSubmit={submit} className="card overflow-hidden">
+        <div className="border-b border-slate-100 px-5 py-4">
+          <h3 className="section-title">{editing ? `Editar ${module.singleLabel}` : `Nuevo ${module.singleLabel}`}</h3>
+          <p className="section-kicker mt-1">Formulario compacto de administración.</p>
+        </div>
+        <div className="p-5">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">{module.fields.map(field => <ConfigField key={field.name} field={field} value={form[field.name]} disabled={submitting} onChange={value => setForm(current => ({ ...current, [field.name]: value }))} />)}</div>
+          {formError && <div className="mt-4 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{formError}</div>}
+          <div className="mt-5 flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end xl:flex-col-reverse">
+            {editing && <button type="button" onClick={cancelEdit} className="btn-ghost justify-center">Cancelar</button>}
+            <button type="submit" disabled={submitting} className="btn-primary justify-center disabled:cursor-not-allowed disabled:opacity-50">{submitting ? 'Guardando...' : editing ? 'Actualizar' : `Crear ${module.singleLabel}`}</button>
+          </div>
+        </div>
+      </form> : <div className="card-pad"><ChartHeader title={`Consulta de ${module.label}`} subtitle="Tu rol permite consultar esta información." /><p className="text-sm text-slate-400">No hay acciones de creación, edición o eliminación disponibles para este rol.</p></div>}
+
+      <div className="card overflow-hidden">
+        <div className="flex flex-col gap-2 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"><div><h3 className="section-title">{module.label} registrados</h3><p className="section-kicker mt-1">{module.description}</p></div><span className="rounded-full bg-gen/10 px-3 py-1.5 text-[11px] font-bold text-gen">{module.items.length} registros</span></div>
+        <div className="thin-scrollbar max-h-[560px] overflow-auto"><table className="w-full min-w-[720px] text-left"><thead className="sticky top-0 z-10 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-400"><tr>{module.columns.map(column => <th key={column.key} className="px-4 py-3">{column.label}</th>)}{canEdit && <th className="px-4 py-3">Acciones</th>}</tr></thead><tbody className="divide-y divide-slate-100">{module.items.length ? module.items.map(item => <tr key={item.id} className="hover:bg-slate-50/80">{module.columns.map(column => <td key={column.key} className="px-4 py-3 text-xs font-semibold text-slate-500">{column.render ? column.render(item) : item[column.key] || 'Sin dato'}</td>)}{canEdit && <td className="px-4 py-3"><div className="flex gap-2"><button type="button" onClick={() => startEdit(item)} className="rounded-lg bg-gen/10 px-3 py-2 text-[11px] font-bold text-gen hover:bg-gen hover:text-white">Editar</button><button type="button" onClick={() => window.confirm('¿Eliminar este registro?') && onDelete(module.key, item.id)} className="rounded-lg bg-red-50 px-3 py-2 text-[11px] font-bold text-red-600 hover:bg-red-100">Eliminar</button></div></td>}</tr>) : <tr><td colSpan={module.columns.length + (canEdit ? 1 : 0)} className="p-8 text-center text-sm font-medium text-slate-400">No hay información disponible.</td></tr>}</tbody></table></div>
       </div>
-    </form> : <div className="card-pad"><ChartHeader title={`Consulta de ${module.label}`} subtitle="Tu rol permite consultar esta información." /><p className="text-sm text-slate-400">No hay acciones de creación, edición o eliminación disponibles para este rol.</p></div>}
-    <div className="card overflow-hidden">
-      <div className="flex flex-col gap-2 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><h3 className="section-title">{module.label}</h3><p className="section-kicker mt-1">{module.description}</p></div><span className="rounded-full bg-gen/10 px-3 py-1.5 text-[11px] font-bold text-gen">{module.items.length} registros</span></div>
-      <div className="thin-scrollbar overflow-x-auto"><table className="w-full min-w-[720px] text-left"><thead className="bg-slate-50/70 text-[10px] uppercase tracking-wider text-slate-400"><tr>{module.columns.map(column => <th key={column.key} className="p-4">{column.label}</th>)}{canEdit && <th className="p-4">Acciones</th>}</tr></thead><tbody className="divide-y divide-slate-100">{module.items.length ? module.items.map(item => <tr key={item.id} className="hover:bg-slate-50">{module.columns.map(column => <td key={column.key} className="p-4 text-xs font-semibold text-slate-500">{column.render ? column.render(item) : item[column.key] || 'Sin dato'}</td>)}{canEdit && <td className="p-4"><div className="flex gap-2"><button type="button" onClick={() => startEdit(item)} className="rounded-lg bg-gen/10 px-3 py-2 text-[11px] font-bold text-gen hover:bg-gen hover:text-white">Editar</button><button type="button" onClick={() => window.confirm('¿Eliminar este registro?') && onDelete(module.key, item.id)} className="rounded-lg bg-red-50 px-3 py-2 text-[11px] font-bold text-red-600 hover:bg-red-100">Eliminar</button></div></td>}</tr>) : <tr><td colSpan={module.columns.length + (canEdit ? 1 : 0)} className="p-8 text-center text-sm font-medium text-slate-400">No hay información disponible.</td></tr>}</tbody></table></div>
     </div>
   </div>
 }
@@ -2523,10 +3165,10 @@ function ConfigurationModule({ module, canEdit, onCreate, onUpdate, onDelete }) 
 function ConfigField({ field, value, disabled, onChange }) {
   const className = field.full ? 'md:col-span-2' : ''
   return <label className={className}><span className="label">{field.label}</span>{field.type === 'textarea'
-    ? <textarea className="field min-h-24 resize-none" value={value || ''} disabled={disabled} onChange={event => onChange(event.target.value)} />
+    ? <textarea className="field min-h-20 resize-none !py-2.5" value={value || ''} disabled={disabled} onChange={event => onChange(event.target.value)} />
     : field.type === 'select'
-      ? <select className="field" value={String(value ?? '')} disabled={disabled} onChange={event => onChange(parseSelectValue(event.target.value, field))}><option value="">Seleccione...</option>{field.options.map(option => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</select>
-      : <input className="field" type={field.type || 'text'} value={value ?? ''} disabled={disabled} onChange={event => onChange(field.numeric ? parseNumericInput(event.target.value) : event.target.value)} />}</label>
+      ? <select className="field !py-2.5" value={String(value ?? '')} disabled={disabled} onChange={event => onChange(parseSelectValue(event.target.value, field))}><option value="">Seleccione...</option>{field.options.map(option => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}</select>
+      : <input className="field !py-2.5" type={field.type || 'text'} value={value ?? ''} disabled={disabled} onChange={event => onChange(field.numeric ? parseNumericInput(event.target.value) : event.target.value)} />}</label>
 }
 
 function parseNumericInput(value) {
@@ -2566,7 +3208,7 @@ function buildConfigurationModules(data) {
   return [
     createModule('areas', 'Áreas', 'área', 'Áreas responsables de la ejecución estratégica.', catalogs.areas, { name: '' }, [
       { name: 'name', label: 'Nombre', required: true },
-    ], [{ key: 'name', label: 'Área' }], form => ({ name: form.name, description: null, is_active: true })),
+    ], [{ key: 'name', label: 'Área' }, { key: 'users_count', label: 'Usuarios', render: item => catalogs.users.filter(user => String(user.area_id) === String(item.id)).length }, { key: 'created_at', label: 'Creación', render: item => formatDashboardDate(item.created_at) }], form => ({ name: form.name, description: null, is_active: true })),
     createModule('users', 'Usuarios / Líderes', 'usuario', 'Usuarios, líderes y roles de acceso.', catalogs.users, { area_id: '', name: '', email: '', password: '', role: 'LEADER', is_active: true }, [
       { name: 'area_id', label: 'Área', type: 'select', numeric: true, options: option(catalogs.areas) },
       { name: 'role', label: 'Rol', type: 'select', required: true, options: enumOptions(['QUALITY', 'LEADER', 'MANAGEMENT']) },
@@ -2574,7 +3216,7 @@ function buildConfigurationModules(data) {
       { name: 'email', label: 'Correo', type: 'email', required: true },
       { name: 'password', label: 'Contraseña (solo creación o cambio)', type: 'password', requiredOnCreate: true },
       { name: 'is_active', label: 'Estado', type: 'select', required: true, options: [{ value: true, label: 'Activo' }, { value: false, label: 'Inactivo' }] },
-    ], [{ key: 'name', label: 'Usuario' }, { key: 'email', label: 'Correo' }, { key: 'role', label: 'Rol' }, { key: 'area_id', label: 'Área', render: item => findLabel(option(catalogs.areas), item.area_id) }], form => ({ ...emptyToNull(form), area_id: form.area_id || null })),
+    ], [{ key: 'name', label: 'Usuario' }, { key: 'email', label: 'Correo' }, { key: 'role', label: 'Rol' }, { key: 'area_id', label: 'Área', render: item => findLabel(option(catalogs.areas), item.area_id) }, { key: 'is_active', label: 'Estado', render: item => item.is_active === false ? 'Inactivo' : 'Activo' }], form => ({ ...emptyToNull(form), area_id: form.area_id || null })),
     createModule('periods', 'Periodos Estratégicos', 'periodo', 'Listar, crear, editar y eliminar periodos.', periods, { name: '', year: new Date().getFullYear(), start_date: '', end_date: '', status: 'DRAFT' }, [
       { name: 'name', label: 'Nombre', required: true },
       { name: 'year', label: 'Año', type: 'number', numeric: true, required: true },

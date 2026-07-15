@@ -1,8 +1,13 @@
 import apiClient from './apiClient'
 
 export async function getObjectives() {
-  const { data } = await apiClient.get('/objectives/')
-  return data
+  try {
+    const { data } = await apiClient.get('/objectives/')
+    return data
+  } catch (error) {
+    if (!isReadAvailabilityError(error)) throw error
+    return []
+  }
 }
 
 export async function createObjective(payload) {
@@ -18,4 +23,8 @@ export async function updateObjective(id, payload) {
 export async function deleteObjective(id) {
   const { data } = await apiClient.delete(`/objectives/${id}`)
   return data
+}
+
+function isReadAvailabilityError(error) {
+  return !error?.status || error.status >= 500
 }

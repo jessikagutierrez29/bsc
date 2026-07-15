@@ -36,6 +36,7 @@ class IndicatorResultStatus(str, Enum):
 class IndicatorTargetDirection(str, Enum):
     GREATER_IS_BETTER = "GREATER_IS_BETTER"
     LESS_IS_BETTER = "LESS_IS_BETTER"
+    EQUAL_TO_TARGET = "EQUAL_TO_TARGET"
 
 
 class ResourceStatus(str, Enum):

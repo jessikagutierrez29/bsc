@@ -24,6 +24,8 @@ class DashboardSummaryResponse(ORMBaseModel):
     reported_followups: int
     overdue_followups: int
     average_compliance: Decimal | None = None
+    overachieved_results: int = 0
+    overachieved_percentage: Decimal | None = None
 
 
 class PerspectiveDashboardResponse(ORMBaseModel):
@@ -52,6 +54,8 @@ class LeaderDashboardResponse(ORMBaseModel):
     pending_followups: int
     reported_followups: int
     average_compliance: Decimal | None = None
+    overachieved_results: int = 0
+    overachieved_percentage: Decimal | None = None
 
 
 class IndicatorAtRiskResponse(ORMBaseModel):
@@ -83,3 +87,21 @@ class PendingFollowupResponse(ORMBaseModel):
     period_end: str
     due_date: str
     days_overdue: int
+    period_target_value: Decimal | None = None
+
+
+class TopPerformerDashboardResponse(ORMBaseModel):
+    indicator_id: int
+    indicator_name: str
+    key_result_id: int
+    key_result_name: str
+    objective_id: int
+    objective_name: str
+    area_name: str | None = None
+    leader_id: int | None = None
+    leader_name: str | None = None
+    period_name: str | None = None
+    compliance: Decimal | None = None
+    result: Decimal | None = None
+    target_value_used: Decimal | None = None
+    is_overachieved: bool = False

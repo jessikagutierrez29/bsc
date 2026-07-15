@@ -28,6 +28,8 @@ class IndicatorResult(BaseModel):
     )
     calculated_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     compliance_percentage: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    target_value_used: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    is_overachieved: Mapped[bool] = mapped_column(nullable=False, default=False)
     status: Mapped[IndicatorResultStatus] = mapped_column(
         SAEnum(IndicatorResultStatus, name="indicator_result_status"),
         nullable=True,

@@ -5,6 +5,13 @@ from app.models.enums import IndicatorTargetDirection
 from app.schemas.base import IdMixin, ORMBaseModel, TimestampMixin
 
 
+class IndicatorPeriodTargetInput(ORMBaseModel):
+    period_name: str | None = None
+    period_start: date
+    period_end: date
+    target_value: Decimal | None = None
+
+
 class IndicatorBase(ORMBaseModel):
     key_result_id: int
     assigned_user_id: int
@@ -12,6 +19,8 @@ class IndicatorBase(ORMBaseModel):
     description: str | None = None
     formula_expression: str
     target_value: Decimal | None = None
+    value_type: str | None = None
+    value_type_label: str | None = None
     indicator_type_id: int
     periodicity_id: int
     start_date: date | None = None
@@ -22,7 +31,7 @@ class IndicatorBase(ORMBaseModel):
 
 
 class IndicatorCreate(IndicatorBase):
-    pass
+    period_targets: list[IndicatorPeriodTargetInput] = []
 
 
 class IndicatorUpdate(ORMBaseModel):
@@ -32,6 +41,8 @@ class IndicatorUpdate(ORMBaseModel):
     description: str | None = None
     formula_expression: str | None = None
     target_value: Decimal | None = None
+    value_type: str | None = None
+    value_type_label: str | None = None
     indicator_type_id: int | None = None
     periodicity_id: int | None = None
     start_date: date | None = None
@@ -39,7 +50,8 @@ class IndicatorUpdate(ORMBaseModel):
     is_active: bool | None = None
     target_direction: IndicatorTargetDirection | None = None
     allow_multiple_submissions: bool | None = None
+    period_targets: list[IndicatorPeriodTargetInput] | None = None
 
 
 class IndicatorRead(IndicatorBase, IdMixin, TimestampMixin):
-    pass
+    period_targets: list[IndicatorPeriodTargetInput] = []

@@ -270,7 +270,11 @@ async def _create_indicator_flow(
     assert indicator_response.status_code == 201
     indicator_id = indicator_response.json()["id"]
 
-    followups_response = await client.get("/api/v1/dashboard/pending-followups")
+    token = await _login(client, "lider.alertas@test.com", "test")
+    followups_response = await client.get(
+        "/api/v1/dashboard/pending-followups",
+        headers={"Authorization": f"Bearer {token}"},
+    )
     assert followups_response.status_code == 200
     followup_id = followups_response.json()[0]["followup_id"]
 
@@ -355,3 +359,9 @@ async def _create_resource_gap(client: AsyncClient, key_result_id: int, user_id:
     )
     assert gap_response.status_code == 201
     return gap_response.json()["id"]
+
+
+async def _login(client: AsyncClient, email: str, password: str) -> str:
+    response = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()["access_token"]

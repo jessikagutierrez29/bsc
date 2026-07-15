@@ -18,12 +18,14 @@ from app.models.enums import (
     FollowupPeriodStatus,
     ResourceGapStatus,
     StrategicActionStatus,
+    UserRole,
 )
 from app.models.indicator import Indicator
 from app.models.indicator_followup_period import IndicatorFollowupPeriod
 from app.models.resource import Resource
 from app.models.resource_gap import ResourceGap
 from app.models.strategic_action import StrategicAction
+from app.models.user import User
 from app.repositories.alert_repository import alert_repository
 from app.schemas.alert import AlertCreate, AlertUpdate
 from app.services.audit_log_service import audit_log_service
@@ -120,6 +122,66 @@ class AlertService(BaseService[Alert, AlertCreate, AlertUpdate]):
         Busca alertas por usuario asignado.
         """
         return alert_repository.get_by_assigned_user(db, assigned_user_id)
+
+    def get_multi_visible_for_user(
+        self,
+        db: Session,
+        current_user: User,
+        skip: int = 0,
+        limit: int = 100,
+    ) -> list[Alert]:
+        """
+        Lista alertas visibles para el usuario autenticado.
+        """
+        statement = select(Alert).order_by(Alert.id.desc()).offset(skip).limit(limit)
+
+        if current_user.role == UserRole.LEADER:
+            statement = (
+                select(Alert)
+                .where(Alert.assigned_user_id == current_user.id)
+                .order_by(Alert.id.desc())
+                .offset(skip)
+                .limit(limit)
+            )
+
+        return list(db.scalars(statement).all())
+
+    def get_open_alerts_visible_for_user(self, db: Session, current_user: User) -> list[Alert]:
+        """
+        Lista alertas abiertas visibles para el usuario autenticado.
+        """
+        statement = select(Alert).where(Alert.status == AlertStatus.OPEN).order_by(Alert.id.desc())
+
+        if current_user.role == UserRole.LEADER:
+            statement = statement.where(Alert.assigned_user_id == current_user.id)
+
+        return list(db.scalars(statement).all())
+
+    def get_by_assigned_user_visible_for_user(
+        self,
+        db: Session,
+        assigned_user_id: int,
+        current_user: User,
+    ) -> list[Alert]:
+        """
+        Lista alertas del usuario indicado, respetando el scope del usuario autenticado.
+        """
+        if current_user.role == UserRole.LEADER and assigned_user_id != current_user.id:
+            return []
+
+        statement = select(Alert).where(Alert.assigned_user_id == assigned_user_id).order_by(Alert.id.desc())
+        return list(db.scalars(statement).all())
+
+    def get_visible_for_user(self, db: Session, alert_id: int, current_user: User) -> Alert | None:
+        """
+        Busca una alerta visible para el usuario autenticado.
+        """
+        statement = select(Alert).where(Alert.id == alert_id)
+
+        if current_user.role == UserRole.LEADER:
+            statement = statement.where(Alert.assigned_user_id == current_user.id)
+
+        return db.scalar(statement)
 
     def generate_followup_overdue_alerts(self, db: Session) -> list[Alert]:
         """

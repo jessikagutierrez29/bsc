@@ -25,6 +25,11 @@ export async function getPendingFollowups() {
   return data
 }
 
+export async function getTopPerformers(limit = 3) {
+  const { data } = await apiClient.get('/dashboard/top-performers', { params: { limit } })
+  return data
+}
+
 export async function getDashboardData() {
   const [summary, perspectives, leaders, indicatorsAtRisk, pendingFollowups] = await Promise.all([
     getSummary(),

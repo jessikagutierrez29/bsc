@@ -35,6 +35,9 @@ class FollowupSubmitResponse(ORMBaseModel):
     submission_id: int
     version: int
     result: Decimal
+    compliance: Decimal | None = None
+    target_value_used: Decimal | None = None
+    is_overachieved: bool = False
 
 
 class FollowupEvidenceResponse(ORMBaseModel):
@@ -50,6 +53,9 @@ class FollowupHistoryRow(ORMBaseModel):
     period_name: str
     result: Decimal | None = None
     compliance: Decimal | None = None
+    period_target_value: Decimal | None = None
+    target_value_used: Decimal | None = None
+    is_overachieved: bool = False
     status: str
     submitted_at: datetime | None = None
     evidence: FollowupEvidenceResponse | None = None

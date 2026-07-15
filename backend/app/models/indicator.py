@@ -18,6 +18,8 @@ class Indicator(BaseModel):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     formula_expression: Mapped[str] = mapped_column(Text, nullable=False)
     target_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    value_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    value_type_label: Mapped[str | None] = mapped_column(String(100), nullable=True)
     indicator_type_id: Mapped[int] = mapped_column(
         BigInteger,
         ForeignKey("indicator_types.id"),
@@ -48,3 +50,18 @@ class Indicator(BaseModel):
     followup_periods: Mapped[list["IndicatorFollowupPeriod"]] = relationship(back_populates="indicator")
     results: Mapped[list["IndicatorResult"]] = relationship(back_populates="indicator")
     alerts: Mapped[list["Alert"]] = relationship(back_populates="indicator")
+
+    @property
+    def period_targets(self) -> list[dict[str, date | Decimal | str | None]]:
+        """
+        Expone las metas por periodo como una lista serializable.
+        """
+        return [
+            {
+                "period_name": followup.period_name,
+                "period_start": followup.period_start,
+                "period_end": followup.period_end,
+                "target_value": followup.target_value,
+            }
+            for followup in sorted(self.followup_periods, key=lambda item: (item.period_start, item.id))
+        ]

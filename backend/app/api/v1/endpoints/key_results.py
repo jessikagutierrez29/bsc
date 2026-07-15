@@ -9,7 +9,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db
+from app.api.deps import get_current_user, get_db
+from app.models.user import User
 from app.schemas.key_result import KeyResultCreate, KeyResultRead, KeyResultUpdate
 from app.services.key_result_service import key_result_service
 
@@ -17,19 +18,28 @@ router = APIRouter()
 
 
 @router.get("/", response_model=list[KeyResultRead])
-def list_key_results(db: Annotated[Session, Depends(get_db)], skip: int = 0, limit: int = 100):
+def list_key_results(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    skip: int = 0,
+    limit: int = 100,
+):
     """
     Lista los key results.
     """
-    return key_result_service.get_multi(db, skip=skip, limit=limit)
+    return key_result_service.get_multi_visible_for_user(db, current_user=current_user, skip=skip, limit=limit)
 
 
 @router.get("/{key_result_id}", response_model=KeyResultRead)
-def get_key_result(key_result_id: int, db: Annotated[Session, Depends(get_db)]):
+def get_key_result(
+    key_result_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
     """
     Busca un key result por su id.
     """
-    item = key_result_service.get(db, key_result_id)
+    item = key_result_service.get_visible_for_user(db, key_result_id, current_user)
     if item is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Key result not found")
     return item

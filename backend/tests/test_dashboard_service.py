@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Base
 from app.models.area import Area
-from app.models.enums import FollowupPeriodStatus, StrategicPeriodStatus, UserRole
+from app.models.enums import FollowupPeriodStatus, IndicatorTargetDirection, StrategicPeriodStatus, UserRole
 from app.models.indicator import Indicator
 from app.models.indicator_followup_period import IndicatorFollowupPeriod
 from app.models.indicator_result import IndicatorResult
@@ -42,8 +42,52 @@ def test_dashboard_summary_and_pending_followups() -> None:
     assert summary.pending_followups == 1
     assert summary.overdue_followups == 1
     assert summary.average_compliance == Decimal("80.0000")
+    assert summary.overachieved_results == 1
     assert len(pending) == 1
     assert pending[0].days_overdue >= 1
+    assert pending[0].period_target_value == Decimal("75")
+
+
+def test_dashboard_top_performers_returns_podium() -> None:
+    """
+    Construye el podio con el mejor resultado disponible.
+    """
+    db = _create_session()
+    _create_dashboard_data(db)
+
+    rows = dashboard_service.get_top_performers(db, limit=3)
+
+    assert len(rows) == 1
+    assert rows[0].indicator_name == "Rotacion"
+    assert rows[0].key_result_name == "Reducir rotacion"
+    assert rows[0].objective_name == "Mejorar talento"
+    assert rows[0].is_overachieved is True
+
+
+def test_dashboard_marks_equal_to_target_indicator_below_target_when_value_differs() -> None:
+    """
+    Trata como incumplido un indicador de igualdad exacta cuando el resultado difiere.
+    """
+    db = _create_session()
+    _create_dashboard_data(db, target_direction=IndicatorTargetDirection.EQUAL_TO_TARGET, result_value=Decimal("80"))
+
+    indicator = db.get(Indicator, 1)
+
+    assert indicator is not None
+    assert dashboard_service._indicator_below_target(db, indicator) is True
+
+
+def test_dashboard_accepts_equal_to_target_indicator_when_value_matches() -> None:
+    """
+    No marca desviacion cuando el resultado coincide exactamente con la meta.
+    """
+    db = _create_session()
+    _create_dashboard_data(db, target_direction=IndicatorTargetDirection.EQUAL_TO_TARGET, result_value=Decimal("100"))
+
+    indicator = db.get(Indicator, 1)
+
+    assert indicator is not None
+    assert dashboard_service._indicator_below_target(db, indicator) is False
 
 
 def _create_session() -> Session:
@@ -56,7 +100,12 @@ def _create_session() -> Session:
     return TestingSessionLocal()
 
 
-def _create_dashboard_data(db: Session) -> None:
+def _create_dashboard_data(
+    db: Session,
+    *,
+    target_direction: IndicatorTargetDirection = IndicatorTargetDirection.GREATER_IS_BETTER,
+    result_value: Decimal = Decimal("80"),
+) -> None:
     """
     Crea datos minimos para probar el dashboard.
     """
@@ -80,6 +129,7 @@ def _create_dashboard_data(db: Session) -> None:
             target_value=Decimal("100"),
             indicator_type_id=1,
             periodicity_id=1,
+            target_direction=target_direction,
         )
     )
     db.add(
@@ -90,6 +140,7 @@ def _create_dashboard_data(db: Session) -> None:
             period_start=yesterday,
             period_end=yesterday,
             due_date=yesterday,
+            target_value=Decimal("75"),
             status=FollowupPeriodStatus.PENDING,
         )
     )
@@ -99,8 +150,10 @@ def _create_dashboard_data(db: Session) -> None:
             indicator_id=1,
             followup_period_id=1,
             latest_submission_id=1,
-            calculated_value=Decimal("80"),
+            calculated_value=result_value,
             compliance_percentage=Decimal("80"),
+            target_value_used=Decimal("75"),
+            is_overachieved=True,
         )
     )
     db.commit()

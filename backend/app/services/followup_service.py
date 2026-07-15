@@ -55,14 +55,16 @@ class FollowupService:
         indicator = followup_period.indicator
         indicator_variables = self._get_indicator_variables(db, indicator.id)
         numeric_values = self.validate_variables(indicator.formula_expression, indicator_variables, values)
+        target_value_used = followup_period.target_value if followup_period.target_value is not None else indicator.target_value
 
         if not indicator.allow_multiple_submissions and self._has_submissions(db, followup_period_id):
             raise FollowupServiceError("El indicador no permite multiples envios para este seguimiento.")
 
         version = self._get_next_version(db, followup_period_id)
         calculated_result = self.calculate_result(indicator.formula_expression, numeric_values)
-        compliance_percentage = self._calculate_compliance(indicator.target_value, calculated_result, indicator.target_direction)
-        result_status = self._get_result_status(indicator.target_value, calculated_result, indicator.target_direction)
+        compliance_percentage = self._calculate_compliance(target_value_used, calculated_result, indicator.target_direction)
+        result_status = self._get_result_status(target_value_used, calculated_result, indicator.target_direction)
+        is_overachieved = self._is_overachieved(target_value_used, calculated_result, indicator.target_direction)
 
         try:
             submission = FollowupSubmission(
@@ -89,7 +91,16 @@ class FollowupService:
                         uploaded_by=submitted_by,
                     )
                 )
-            self.save_result(db, followup_period, submission, calculated_result, compliance_percentage, result_status)
+            self.save_result(
+                db,
+                followup_period,
+                submission,
+                calculated_result,
+                compliance_percentage,
+                result_status,
+                target_value_used=target_value_used,
+                is_overachieved=is_overachieved,
+            )
 
             followup_period.status = FollowupPeriodStatus.COMPLETED
             db.add(followup_period)
@@ -105,6 +116,8 @@ class FollowupService:
                     "version_number": version,
                     "calculated_result": calculated_result,
                     "compliance_percentage": compliance_percentage,
+                    "target_value_used": target_value_used,
+                    "is_overachieved": is_overachieved,
                     "values": numeric_values,
                 },
                 description="Se registro un seguimiento.",
@@ -118,6 +131,9 @@ class FollowupService:
                 submission_id=submission.id,
                 version=version,
                 result=calculated_result,
+                compliance=compliance_percentage,
+                target_value_used=target_value_used,
+                is_overachieved=is_overachieved,
             )
         except Exception:
             db.rollback()
@@ -142,6 +158,9 @@ class FollowupService:
                 period_name=followup.period_name,
                 result=result.calculated_value if result else submission.calculated_result,
                 compliance=result.compliance_percentage if result else submission.compliance_percentage,
+                period_target_value=followup.target_value,
+                target_value_used=result.target_value_used if result else followup.target_value or followup.indicator.target_value,
+                is_overachieved=result.is_overachieved if result else False,
                 status=(result.status.value if result and result.status else "SUBMITTED"),
                 submitted_at=submission.submitted_at,
                 evidence=FollowupEvidenceResponse(
@@ -208,6 +227,8 @@ class FollowupService:
         calculated_result: Decimal,
         compliance_percentage: Decimal | None,
         result_status: IndicatorResultStatus,
+        target_value_used: Decimal | None = None,
+        is_overachieved: bool = False,
     ) -> IndicatorResult:
         """
         Guarda o actualiza el resultado del seguimiento.
@@ -225,6 +246,8 @@ class FollowupService:
         indicator_result.latest_submission_id = submission.id
         indicator_result.calculated_value = calculated_result
         indicator_result.compliance_percentage = compliance_percentage
+        indicator_result.target_value_used = target_value_used
+        indicator_result.is_overachieved = is_overachieved
         indicator_result.status = result_status
         indicator_result.updated_at = datetime.now(timezone.utc)
 
@@ -311,6 +334,9 @@ class FollowupService:
         if target_value is None or target_value == 0:
             return None
 
+        if target_direction == IndicatorTargetDirection.EQUAL_TO_TARGET:
+            return Decimal("100") if calculated_result == target_value else Decimal("0")
+
         if target_direction == IndicatorTargetDirection.LESS_IS_BETTER:
             if calculated_result == 0:
                 return Decimal("100")
@@ -330,10 +356,33 @@ class FollowupService:
         if target_value is None:
             return IndicatorResultStatus.WARNING
 
+        if target_direction == IndicatorTargetDirection.EQUAL_TO_TARGET:
+            return IndicatorResultStatus.SUCCESS if calculated_result == target_value else IndicatorResultStatus.DANGER
+
         if target_direction == IndicatorTargetDirection.LESS_IS_BETTER:
             return IndicatorResultStatus.SUCCESS if calculated_result <= target_value else IndicatorResultStatus.DANGER
 
         return IndicatorResultStatus.SUCCESS if calculated_result >= target_value else IndicatorResultStatus.DANGER
+
+    def _is_overachieved(
+        self,
+        target_value: Decimal | None,
+        calculated_result: Decimal,
+        target_direction: IndicatorTargetDirection | None,
+    ) -> bool:
+        """
+        Indica si el resultado supero la meta evaluada para el periodo.
+        """
+        if target_value is None:
+            return False
+
+        if target_direction == IndicatorTargetDirection.EQUAL_TO_TARGET:
+            return False
+
+        if target_direction == IndicatorTargetDirection.LESS_IS_BETTER:
+            return calculated_result < target_value
+
+        return calculated_result > target_value
 
 
 followup_service = FollowupService()

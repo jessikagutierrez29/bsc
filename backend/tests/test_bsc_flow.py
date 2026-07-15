@@ -68,6 +68,7 @@ async def test_complete_bsc_flow(client: AsyncClient, db_session: Session) -> No
     variable_type_id = await _create_variable_type(client)
     periodicity_id = await _create_periodicity(client)
     indicator_id = await _create_indicator(client, key_result_id, user_id, indicator_type_id, periodicity_id)
+    auth_headers = await _auth_headers(client, "lider.talento@test.com", "test")
 
     await _create_indicator_variable(client, indicator_id, variable_type_id, "colaboradores_retirados", "Retirados")
     await _create_indicator_variable(client, indicator_id, variable_type_id, "colaboradores_contratados", "Contratados")
@@ -83,6 +84,7 @@ async def test_complete_bsc_flow(client: AsyncClient, db_session: Session) -> No
 
     response = await client.post(
         f"/api/v1/followups/{followups[0].id}/submit",
+        headers=auth_headers,
         params={"submitted_by": user_id},
         json={
             "values": {
@@ -98,7 +100,7 @@ async def test_complete_bsc_flow(client: AsyncClient, db_session: Session) -> No
     assert submission_data["version"] == 1
     assert float(submission_data["result"]) == 20.0
 
-    dashboard_response = await client.get("/api/v1/dashboard/summary")
+    dashboard_response = await client.get("/api/v1/dashboard/summary", headers=auth_headers)
 
     assert dashboard_response.status_code == 200
     dashboard_data = dashboard_response.json()
@@ -107,6 +109,117 @@ async def test_complete_bsc_flow(client: AsyncClient, db_session: Session) -> No
     assert dashboard_data["total_followups"] == 12
     assert dashboard_data["reported_followups"] == 1
     assert float(dashboard_data["average_compliance"]) == 100.0
+
+
+@pytest.mark.anyio
+async def test_indicator_creation_inherits_objective_responsible_and_blocks_second_indicator(
+    client: AsyncClient,
+) -> None:
+    area_id = await _create_area(client)
+    owner_user_id = await _create_user(client, area_id)
+    alternate_user_id = await _create_user(client, area_id, email="lider.alterno@test.com", name="Lider Alterno")
+    strategic_period_id = await _create_strategic_period(client)
+    perspective_id = await _create_perspective(client, strategic_period_id)
+    objective_id = await _create_objective(client, perspective_id, area_id=area_id, responsible_user_id=owner_user_id)
+    key_result_id = await _create_key_result(client, objective_id)
+    indicator_type_id = await _create_indicator_type(client)
+    periodicity_id = await _create_periodicity(client)
+
+    first_response = await client.post(
+        "/api/v1/indicators/",
+        json={
+            "key_result_id": key_result_id,
+            "assigned_user_id": alternate_user_id,
+            "name": "Rotacion de Personal",
+            "description": None,
+            "formula_expression": "(colaboradores_retirados / colaboradores_contratados) * 100",
+            "target_value": 20,
+            "indicator_type_id": indicator_type_id,
+            "periodicity_id": periodicity_id,
+            "start_date": "2026-01-01",
+            "end_date": "2026-12-31",
+            "is_active": True,
+            "target_direction": "GREATER_IS_BETTER",
+            "allow_multiple_submissions": True,
+        },
+    )
+
+    assert first_response.status_code == 201
+    assert first_response.json()["assigned_user_id"] == owner_user_id
+
+    second_response = await client.post(
+        "/api/v1/indicators/",
+        json={
+            "key_result_id": key_result_id,
+            "assigned_user_id": owner_user_id,
+            "name": "Rotacion duplicada",
+            "description": None,
+            "formula_expression": "(colaboradores_retirados / colaboradores_contratados) * 100",
+            "target_value": 25,
+            "indicator_type_id": indicator_type_id,
+            "periodicity_id": periodicity_id,
+            "start_date": "2026-01-01",
+            "end_date": "2026-12-31",
+            "is_active": True,
+            "target_direction": "GREATER_IS_BETTER",
+            "allow_multiple_submissions": True,
+        },
+    )
+
+    assert second_response.status_code == 400
+    assert "ya tiene un indicador" in second_response.json()["detail"]
+
+
+@pytest.mark.anyio
+async def test_complete_bsc_flow_supports_equal_to_target_direction(client: AsyncClient, db_session: Session) -> None:
+    """
+    Valida de extremo a extremo la regla de igualdad exacta.
+    """
+    area_id = await _create_area(client)
+    user_id = await _create_user(client, area_id, email="lider.equal@test.com", name="Lider Equal")
+    strategic_period_id = await _create_strategic_period(client)
+    perspective_id = await _create_perspective(client, strategic_period_id)
+    objective_id = await _create_objective(client, perspective_id)
+    key_result_id = await _create_key_result(client, objective_id)
+    indicator_type_id = await _create_indicator_type(client)
+    variable_type_id = await _create_variable_type(client)
+    periodicity_id = await _create_periodicity(client)
+    indicator_id = await _create_indicator(
+        client,
+        key_result_id,
+        user_id,
+        indicator_type_id,
+        periodicity_id,
+        target_direction="EQUAL_TO_TARGET",
+    )
+    auth_headers = await _auth_headers(client, "lider.equal@test.com", "test")
+
+    await _create_indicator_variable(client, indicator_id, variable_type_id, "colaboradores_retirados", "Retirados")
+    await _create_indicator_variable(client, indicator_id, variable_type_id, "colaboradores_contratados", "Contratados")
+
+    followups = db_session.scalars(
+        select(IndicatorFollowupPeriod)
+        .where(IndicatorFollowupPeriod.indicator_id == indicator_id)
+        .order_by(IndicatorFollowupPeriod.period_start)
+    ).all()
+
+    response = await client.post(
+        f"/api/v1/followups/{followups[0].id}/submit",
+        headers=auth_headers,
+        params={"submitted_by": user_id},
+        json={
+            "values": {
+                "colaboradores_retirados": 10,
+                "colaboradores_contratados": 50,
+            }
+        },
+    )
+
+    assert response.status_code == 201
+    submission_data = response.json()
+    assert float(submission_data["result"]) == 20.0
+    assert float(submission_data["compliance"]) == 100.0
+    assert submission_data["is_overachieved"] is False
 
 
 @pytest.fixture
@@ -123,13 +236,19 @@ async def _create_area(client: AsyncClient) -> int:
     return response.json()["id"]
 
 
-async def _create_user(client: AsyncClient, area_id: int) -> int:
+async def _create_user(
+    client: AsyncClient,
+    area_id: int,
+    *,
+    email: str = "lider.talento@test.com",
+    name: str = "Lider Talento Humano",
+) -> int:
     response = await client.post(
         "/api/v1/users/",
         json={
             "area_id": area_id,
-            "name": "Lider Talento Humano",
-            "email": "lider.talento@test.com",
+            "name": name,
+            "email": email,
             "password": "test",
             "role": "LEADER",
             "is_active": True,
@@ -167,11 +286,19 @@ async def _create_perspective(client: AsyncClient, strategic_period_id: int) -> 
     return response.json()["id"]
 
 
-async def _create_objective(client: AsyncClient, perspective_id: int) -> int:
+async def _create_objective(
+    client: AsyncClient,
+    perspective_id: int,
+    *,
+    area_id: int | None = None,
+    responsible_user_id: int | None = None,
+) -> int:
     response = await client.post(
         "/api/v1/objectives/",
         json={
             "perspective_id": perspective_id,
+            "responsible_user_id": responsible_user_id,
+            "area_id": area_id,
             "title": "Fortalecer la gestion del talento humano",
             "description": None,
         },
@@ -218,6 +345,7 @@ async def _create_indicator(
     user_id: int,
     indicator_type_id: int,
     periodicity_id: int,
+    target_direction: str = "GREATER_IS_BETTER",
 ) -> int:
     response = await client.post(
         "/api/v1/indicators/",
@@ -233,7 +361,7 @@ async def _create_indicator(
             "start_date": "2026-01-01",
             "end_date": "2026-12-31",
             "is_active": True,
-            "target_direction": "GREATER_IS_BETTER",
+            "target_direction": target_direction,
             "allow_multiple_submissions": True,
         },
     )
@@ -262,3 +390,9 @@ async def _create_indicator_variable(
     )
     assert response.status_code == 201
     return response.json()["id"]
+
+
+async def _auth_headers(client: AsyncClient, email: str, password: str) -> dict[str, str]:
+    response = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}

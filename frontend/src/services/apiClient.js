@@ -1,6 +1,13 @@
 import axios from 'axios'
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1'
+function normalizeApiBaseUrl(value) {
+  const baseUrl = String(value || '').trim().replace(/\/+$/, '')
+  if (!baseUrl) return 'http://localhost:8000/api/v1'
+  if (baseUrl.endsWith('/api')) return `${baseUrl}/v1`
+  return baseUrl.endsWith('/api/v1') ? baseUrl : `${baseUrl}/api/v1`
+}
+
+export const API_BASE_URL = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL)
 export const AUTH_TOKEN_KEY = 'token'
 
 const apiClient = axios.create({

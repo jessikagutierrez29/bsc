@@ -70,6 +70,40 @@ def test_generation_does_not_duplicate_followups() -> None:
     assert len(followups) == 12
 
 
+def test_indicator_applies_period_targets_to_generated_followups() -> None:
+    """
+    Guarda metas por periodo sobre los seguimientos generados.
+    """
+    db = _create_session()
+    _create_base_data(db)
+
+    indicator = indicator_service.create(
+        db,
+        IndicatorCreate(
+            **_indicator_in(periodicity_id=3).model_dump(exclude={"period_targets"}),
+            period_targets=[
+                {
+                    "period_name": "Enero 2026",
+                    "period_start": date(2026, 1, 1),
+                    "period_end": date(2026, 1, 31),
+                    "target_value": Decimal("10"),
+                },
+                {
+                    "period_name": "Febrero 2026",
+                    "period_start": date(2026, 2, 1),
+                    "period_end": date(2026, 2, 28),
+                    "target_value": Decimal("12"),
+                },
+            ],
+        ),
+    )
+
+    followups = _get_followups(db, indicator.id)
+    assert followups[0].target_value == Decimal("10")
+    assert followups[1].target_value == Decimal("12")
+    assert followups[2].target_value is None
+
+
 def _create_session() -> Session:
     """
     Crea una base en memoria para pruebas.

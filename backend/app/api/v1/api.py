@@ -22,6 +22,7 @@ from app.api.v1.endpoints import (
     perspectives,
     resource_gaps,
     resources,
+    smart_bsc,
     strategic_action_updates,
     strategic_actions,
     strategic_periods,
@@ -55,3 +56,4 @@ api_router.include_router(
     prefix="/strategic-action-updates",
     tags=["strategic-action-updates"],
 )
+api_router.include_router(smart_bsc.router, prefix="/smart-bsc", tags=["smart-bsc"])
